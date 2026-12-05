@@ -47,9 +47,7 @@ class AppTheme {
         ? AppColors.darkSuccessContainer
         : AppColors.lightSuccessContainer;
 
-    final baseTextTheme = GoogleFonts.interTextTheme(
-      ThemeData(brightness: brightness).textTheme,
-    );
+    // final baseTextTheme = GoogleFonts.interTextTheme();
 
     TextStyle mono(
       double size, {
@@ -300,7 +298,7 @@ class AppTheme {
         ),
       ),
 
-      textTheme: baseTextTheme.copyWith(
+      textTheme: TextTheme(
         headlineLarge: GoogleFonts.inter(
           color: textPrimary,
           fontSize: AppSizes.fontLarge,
