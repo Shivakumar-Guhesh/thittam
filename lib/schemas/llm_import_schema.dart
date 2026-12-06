@@ -4,6 +4,7 @@ import '../constants/workspace_constants.dart';
 import '../models/enums.dart';
 import '../models/project.dart';
 import '../models/work_item.dart';
+import '../shared/utils/calendar_utils.dart';
 
 class MappedImportItem {
   final String tempId;
@@ -19,6 +20,10 @@ class MappedImportItem {
   final IssueStatus status;
   final String? dueDate;
   final List<String> labels;
+  final String createdAt;
+  final String updatedAt;
+  final String? startedAt;
+  final String? closedAt;
 
   const MappedImportItem({
     required this.tempId,
@@ -34,6 +39,10 @@ class MappedImportItem {
     required this.status,
     this.dueDate,
     required this.labels,
+    required this.createdAt,
+    required this.updatedAt,
+    this.startedAt,
+    this.closedAt,
   });
 
   WorkItem toWorkItem() {
@@ -50,6 +59,10 @@ class MappedImportItem {
       points: points,
       dueDate: dueDate,
       labels: labels,
+      createdAt: createdAt,
+      updatedAt: updatedAt,
+      startedAt: startedAt,
+      closedAt: closedAt,
     );
   }
 }
@@ -73,10 +86,98 @@ class ImportValidationResult {
 }
 
 class LlmImportSchema {
+  static Map<String, dynamic> get jsonSchema => {
+    r'$schema': 'https://json-schema.org/draft/2020-12/schema',
+    'title': 'ThittamWorkPlanImport',
+    'description': 'Structured hierarchical work plan for importing Epics, Stories, Tasks, and Sub-tasks. Permanent IDs and event timestamps are assigned automatically on import.',
+    'type': 'object',
+    'required': ['items'],
+    'additionalProperties': false,
+    'properties': {
+      'plan_title': {
+        'type': 'string',
+        'description': 'Short descriptive title for this imported plan.',
+      },
+      'items': {
+        'type': 'array',
+        'minItems': 1,
+        'description': 'Ordered list of work items (list parents before children when possible).',
+        'items': {
+          'type': 'object',
+          'required': ['temp_id', 'type', 'title'],
+          'additionalProperties': false,
+          'properties': {
+            'temp_id': {
+              'type': 'string',
+              'minLength': 1,
+              'description': 'Unique temporary identifier within this payload (e.g. "tmp_epic_1"). Used by child items in parent_temp_id.',
+            },
+            'type': {
+              'type': 'string',
+              'enum': ['EPIC', 'STORY', 'TASK', 'SUB-TASK'],
+              'description': 'Hierarchy tier of the work item.',
+            },
+            'parent_temp_id': {
+              'type': ['string', 'null'],
+              'description': 'temp_id of the parent item within this payload, or null for root items.',
+            },
+            'title': {
+              'type': 'string',
+              'minLength': 1,
+              'description': 'Concise summary title of the work item.',
+            },
+            'description': {
+              'type': 'string',
+              'description':
+                  'Detailed acceptance criteria, technical notes, or context.',
+            },
+            'priority': {
+              'type': 'string',
+              'enum': IssuePriority.values.map((p) => p.label).toList(),
+              'default': IssuePriority.medium.label,
+            },
+            'points': {
+              'type': 'integer',
+              'minimum': 0,
+              'default': 2,
+              'description': 'Story points effort estimate.',
+            },
+            'status': {
+              'type': 'string',
+              'enum': IssueStatus.values.map((s) => s.label).toList(),
+              'default': IssueStatus.todo.label,
+            },
+            'due_date': {
+              'type': ['string', 'null'],
+              'format': 'date',
+              'pattern': r'^\d{4}-\d{2}-\d{2}$',
+              'description': 'Optional target due date in YYYY-MM-DD format.',
+            },
+            'labels': {
+              'type': 'array',
+              'items': {'type': 'string'},
+              'description': 'Optional lowercase tags/labels.',
+            },
+          },
+        },
+      },
+    },
+  };
+
+  static String get prettyJsonSchema =>
+      const JsonEncoder.withIndent('  ').convert(jsonSchema);
+
+  static String buildLlmPrompt() {
+    return '''Break down my project/feature into a structured work plan and return ONLY valid JSON (no markdown fences, no commentary) conforming strictly to the following JSON Schema:
+
+$prettyJsonSchema''';
+  }
+
   static ImportValidationResult validateAndMap({
     required String rawJson,
     required Project targetProject,
     required List<WorkItem> existingItems,
+    String issuePrefix = WorkspaceConstants.defaultProjectPrefix,
   }) {
     if (rawJson.trim().isEmpty) {
       return ImportValidationResult(
@@ -110,10 +211,12 @@ class LlmImportSchema {
       );
     }
 
-    // Determine next sequential key number for target project
-    final prefix = '${targetProject.key}-';
+    final cleanPrefix = issuePrefix.trim().isNotEmpty
+        ? issuePrefix.trim().toUpperCase()
+        : WorkspaceConstants.defaultProjectPrefix;
+    final prefixDash = '$cleanPrefix-';
     final existingNums = existingItems
-        .where((i) => i.id.startsWith(prefix))
+        .where((i) => i.id.startsWith(prefixDash))
         .map((i) => int.tryParse(i.id.split('-').last))
         .whereType<int>()
         .toList();
@@ -136,10 +239,11 @@ class LlmImportSchema {
       final effectiveTempId = (tempId != null && tempId.isNotEmpty)
           ? tempId
           : 'tmp_$nextNum';
-      tempToPerm[effectiveTempId] = '${targetProject.key}-${nextNum++}';
+      tempToPerm[effectiveTempId] = '$cleanPrefix-${nextNum++}';
       normalizedRaw.add({...entry, '_effective_temp_id': effectiveTempId});
     }
 
+    final now = CalendarUtils.nowIsoTimestamp();
     final mappedItems = <MappedImportItem>[];
     final warnings = <String>[];
 
@@ -170,6 +274,7 @@ class LlmImportSchema {
           : <String>[];
 
       final rawDue = (raw['due_date'] as String?)?.trim();
+      final status = IssueStatus.fromString(raw['status'] as String?);
 
       mappedItems.add(
         MappedImportItem(
@@ -185,9 +290,16 @@ class LlmImportSchema {
           description: (raw['description'] as String?)?.trim() ?? '',
           priority: IssuePriority.fromString(raw['priority'] as String?),
           points: (raw['points'] as num?)?.toInt() ?? 2,
-          status: IssueStatus.fromString(raw['status'] as String?),
+          status: status,
           dueDate: (rawDue != null && rawDue.isNotEmpty) ? rawDue : null,
           labels: labels,
+          createdAt: now,
+          updatedAt: now,
+          startedAt:
+              (status == IssueStatus.inProgress || status == IssueStatus.review)
+              ? now
+              : null,
+          closedAt: status == IssueStatus.done ? now : null,
         ),
       );
     }

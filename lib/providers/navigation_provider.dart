@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../constants/app_routes.dart';
-import '../models/enums.dart';
 import 'filter_provider.dart';
 import 'workspace_provider.dart';
 
@@ -11,6 +10,7 @@ class NavigationState {
   final ProjectTab projectTab;
   final String? selectedIssueId;
   final String? toastMessage;
+  final bool toastCanUndo;
   final int toastCounter;
 
   const NavigationState({
@@ -19,6 +19,7 @@ class NavigationState {
     this.projectTab = ProjectTab.summary,
     this.selectedIssueId,
     this.toastMessage,
+    this.toastCanUndo = false,
     this.toastCounter = 0,
   });
 
@@ -30,6 +31,7 @@ class NavigationState {
     bool clearSelectedIssue = false,
     String? toastMessage,
     bool clearToast = false,
+    bool? toastCanUndo,
     int? toastCounter,
   }) {
     return NavigationState(
@@ -40,6 +42,7 @@ class NavigationState {
           ? null
           : (selectedIssueId ?? this.selectedIssueId),
       toastMessage: clearToast ? null : (toastMessage ?? this.toastMessage),
+      toastCanUndo: clearToast ? false : (toastCanUndo ?? this.toastCanUndo),
       toastCounter: toastCounter ?? this.toastCounter,
     );
   }
@@ -63,14 +66,10 @@ class NavigationNotifier extends Notifier<NavigationState> {
         ref.read(filterProvider.notifier).clearBacklogEpicFilter();
       }
       nextProjectId = projectId;
-      final proj = ref.read(workspaceProvider).projectById(projectId);
-      if (subTab != null) {
-        nextTab = subTab;
-      } else if (view == WorkspaceRoute.project &&
-          nextTab == ProjectTab.backlog &&
-          proj?.mode == ProjectMode.kanban) {
-        nextTab = ProjectTab.board;
-      }
+    }
+
+    if (subTab != null) {
+      nextTab = subTab;
     }
 
     state = state.copyWith(
@@ -92,9 +91,10 @@ class NavigationNotifier extends Notifier<NavigationState> {
     state = state.copyWith(clearSelectedIssue: true);
   }
 
-  void showToast(String message) {
+  void showToast(String message, {bool undoable = false}) {
     state = state.copyWith(
       toastMessage: message,
+      toastCanUndo: undoable,
       toastCounter: state.toastCounter + 1,
     );
   }

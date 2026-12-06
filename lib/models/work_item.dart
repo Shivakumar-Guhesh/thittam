@@ -13,6 +13,10 @@ class WorkItem {
   final int points;
   final String? dueDate;
   final List<String> labels;
+  final String? createdAt;
+  final String? updatedAt;
+  final String? startedAt;
+  final String? closedAt;
 
   const WorkItem({
     required this.id,
@@ -27,6 +31,10 @@ class WorkItem {
     this.points = 0,
     this.dueDate,
     this.labels = const [],
+    this.createdAt,
+    this.updatedAt,
+    this.startedAt,
+    this.closedAt,
   });
 
   WorkItem copyWith({
@@ -45,6 +53,12 @@ class WorkItem {
     String? dueDate,
     bool clearDueDate = false,
     List<String>? labels,
+    String? createdAt,
+    String? updatedAt,
+    String? startedAt,
+    bool clearStartedAt = false,
+    String? closedAt,
+    bool clearClosedAt = false,
   }) {
     return WorkItem(
       id: id ?? this.id,
@@ -59,7 +73,16 @@ class WorkItem {
       points: points ?? this.points,
       dueDate: clearDueDate ? null : (dueDate ?? this.dueDate),
       labels: labels ?? this.labels,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      startedAt: clearStartedAt ? null : (startedAt ?? this.startedAt),
+      closedAt: clearClosedAt ? null : (closedAt ?? this.closedAt),
     );
+  }
+
+  static String? _cleanString(dynamic raw) {
+    final s = (raw as String?)?.trim();
+    return (s != null && s.isNotEmpty) ? s : null;
   }
 
   factory WorkItem.fromJson(Map<String, dynamic> json) {
@@ -70,8 +93,6 @@ class WorkItem {
               .where((e) => e.isNotEmpty)
               .toList()
         : <String>[];
-
-    final rawDue = json['dueDate'] as String?;
 
     return WorkItem(
       id: json['id'] as String? ?? '',
@@ -84,10 +105,12 @@ class WorkItem {
       status: IssueStatus.fromString(json['status'] as String?),
       priority: IssuePriority.fromString(json['priority'] as String?),
       points: (json['points'] as num?)?.toInt() ?? 0,
-      dueDate: (rawDue != null && rawDue.trim().isNotEmpty)
-          ? rawDue.trim()
-          : null,
+      dueDate: _cleanString(json['dueDate']),
       labels: parsedLabels,
+      createdAt: _cleanString(json['createdAt']),
+      updatedAt: _cleanString(json['updatedAt']),
+      startedAt: _cleanString(json['startedAt']),
+      closedAt: _cleanString(json['closedAt']),
     );
   }
 
@@ -105,6 +128,10 @@ class WorkItem {
       'points': points,
       'dueDate': dueDate,
       'labels': labels,
+      'createdAt': createdAt,
+      'updatedAt': updatedAt,
+      'startedAt': startedAt,
+      'closedAt': closedAt,
     };
   }
 }

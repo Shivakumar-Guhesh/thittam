@@ -18,18 +18,4 @@ enum ProjectTab {
 
   const ProjectTab(this.label);
   final String label;
-
-  String displayLabel({required bool isScrum}) {
-    if (this == ProjectTab.board && isScrum) {
-      return 'Active Sprint';
-    }
-    return label;
-  }
-
-  String breadcrumbLabel({required bool isScrum}) {
-    if (this == ProjectTab.board) {
-      return isScrum ? 'Active Sprint Board' : 'Kanban Board';
-    }
-    return label;
-  }
 }

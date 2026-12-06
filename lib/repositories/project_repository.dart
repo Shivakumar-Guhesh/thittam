@@ -5,7 +5,6 @@ import '../models/project.dart';
 import '../models/sprint.dart';
 import '../models/work_item.dart';
 import 'local_file_storage.dart';
-import 'seed_data_repository.dart';
 
 class ProjectBundle {
   final Project project;
@@ -50,6 +49,7 @@ class ProjectBundle {
 
 class ProjectRepository {
   final LocalFileStorage _storage;
+  final Map<String, String> _loadedPathsByProjectId = {};
 
   ProjectRepository(this._storage);
 
@@ -61,12 +61,9 @@ class ProjectRepository {
   String _projectsDir(String storagePath) =>
       _join(storagePath, WorkspaceConstants.projectsSubDir);
 
-  String _projectFilePath(String storagePath, String projectKey) {
-    final safeKey = projectKey.trim().toUpperCase().replaceAll(
-      RegExp(r'[^A-Z0-9_-]'),
-      '',
-    );
-    final fileName = '${safeKey.isEmpty ? 'PROJECT' : safeKey}.json';
+  String _projectFilePath(String storagePath, String projectId) {
+    final safeId = projectId.trim().replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '');
+    final fileName = '${safeId.isEmpty ? 'project' : safeId}.json';
     return _join(_projectsDir(storagePath), fileName);
   }
 
@@ -76,15 +73,20 @@ class ProjectRepository {
 
     final files = await _storage.listJsonFiles(dirPath);
     if (files.isEmpty) {
-      return seedDemoWorkspace(storagePath);
+      return [];
     }
 
+    _loadedPathsByProjectId.clear();
     final bundles = <ProjectBundle>[];
     for (final file in files) {
       try {
         final json = await _storage.readJsonFile(file.path);
         if (json != null && json['project'] is Map<String, dynamic>) {
-          bundles.add(ProjectBundle.fromJson(json));
+          final bundle = ProjectBundle.fromJson(json);
+          if (bundle.project.id.isNotEmpty) {
+            _loadedPathsByProjectId[bundle.project.id] = file.path;
+          }
+          bundles.add(bundle);
         }
       } catch (_) {
         // Skip malformed files without crashing the rest of the workspace
@@ -98,31 +100,22 @@ class ProjectRepository {
     String storagePath,
     ProjectBundle bundle,
   ) async {
-    final filePath = _projectFilePath(storagePath, bundle.project.key);
+    final filePath = _projectFilePath(storagePath, bundle.project.id);
     await _storage.writeJsonAtomically(filePath, bundle.toJson());
+
+    final previousPath = _loadedPathsByProjectId[bundle.project.id];
+    if (previousPath != null && previousPath != filePath) {
+      await _storage.deleteFileIfExists(previousPath);
+    }
+    _loadedPathsByProjectId[bundle.project.id] = filePath;
   }
 
-  Future<void> deleteProjectBundle(
-    String storagePath,
-    String projectKey,
-  ) async {
-    final filePath = _projectFilePath(storagePath, projectKey);
+  Future<void> deleteProjectBundle(String storagePath, String projectId) async {
+    final filePath = _projectFilePath(storagePath, projectId);
     await _storage.deleteFileIfExists(filePath);
-  }
-
-  Future<List<ProjectBundle>> seedDemoWorkspace(String storagePath) async {
-    final dirPath = _projectsDir(storagePath);
-    await _storage.ensureDirectory(dirPath);
-
-    final existingFiles = await _storage.listJsonFiles(dirPath);
-    for (final file in existingFiles) {
-      await _storage.deleteFileIfExists(file.path);
+    final previousPath = _loadedPathsByProjectId.remove(projectId);
+    if (previousPath != null && previousPath != filePath) {
+      await _storage.deleteFileIfExists(previousPath);
     }
-
-    final demoBundles = SeedDataRepository.buildDemoBundles();
-    for (final bundle in demoBundles) {
-      await saveProjectBundle(storagePath, bundle);
-    }
-    return demoBundles;
   }
 }

@@ -1,70 +1,80 @@
 import 'package:flutter/material.dart';
 
 import '../constants/workspace_constants.dart';
-import 'enums.dart';
 
 class Project {
   final String id;
-  final String key;
   final String name;
-  final ProjectMode mode;
-  final String colorHex;
   final String description;
   final String milestone;
+  final String? createdAt;
+  final String? updatedAt;
+  final String? closedAt;
 
   const Project({
     required this.id,
-    required this.key,
     required this.name,
-    required this.mode,
-    required this.colorHex,
     required this.description,
     required this.milestone,
+    this.createdAt,
+    this.updatedAt,
+    this.closedAt,
   });
 
-  Color get color => WorkspaceConstants.hexToColor(colorHex);
+  bool get isClosed => closedAt != null && closedAt!.isNotEmpty;
+
+  ProjectColorSpec get colorSpec =>
+      WorkspaceConstants.projectColorForSeed(id.isNotEmpty ? id : name);
+  Color get color => colorSpec.accent;
+  Color get onColor => colorSpec.onAccent;
 
   Project copyWith({
     String? id,
-    String? key,
     String? name,
-    ProjectMode? mode,
-    String? colorHex,
     String? description,
     String? milestone,
+    String? createdAt,
+    String? updatedAt,
+    String? closedAt,
+    bool clearClosedAt = false,
   }) {
     return Project(
       id: id ?? this.id,
-      key: key ?? this.key,
       name: name ?? this.name,
-      mode: mode ?? this.mode,
-      colorHex: colorHex ?? this.colorHex,
       description: description ?? this.description,
       milestone: milestone ?? this.milestone,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      closedAt: clearClosedAt ? null : (closedAt ?? this.closedAt),
     );
+  }
+
+  static String? _cleanTimestamp(dynamic raw) {
+    final s = (raw as String?)?.trim();
+    return (s != null && s.isNotEmpty) ? s : null;
   }
 
   factory Project.fromJson(Map<String, dynamic> json) {
     return Project(
       id: json['id'] as String? ?? '',
-      key: (json['key'] as String? ?? 'THM').toUpperCase(),
       name: json['name'] as String? ?? 'Untitled Project',
-      mode: ProjectMode.fromString(json['mode'] as String?),
-      colorHex: json['color'] as String? ?? '#6366F1',
       description: json['description'] as String? ?? '',
       milestone: json['milestone'] as String? ?? 'v1.0',
+      createdAt: _cleanTimestamp(json['createdAt']),
+      updatedAt: _cleanTimestamp(json['updatedAt']),
+      closedAt: _cleanTimestamp(json['closedAt']),
     );
   }
 
   Map<String, dynamic> toJson() {
     return {
       'id': id,
-      'key': key,
       'name': name,
-      'mode': mode.jsonValue,
-      'color': colorHex,
       'description': description,
       'milestone': milestone,
+      'createdAt': createdAt,
+      'updatedAt': updatedAt,
+      'closedAt': closedAt,
     };
   }
 }

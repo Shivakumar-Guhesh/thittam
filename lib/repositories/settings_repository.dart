@@ -69,9 +69,8 @@ class SettingsRepository {
       case 'dark':
         return ThemeMode.dark;
       case 'system':
-        return ThemeMode.system;
       default:
-        return ThemeMode.dark; // Matches HTML prototype default
+        return ThemeMode.system;
     }
   }
 

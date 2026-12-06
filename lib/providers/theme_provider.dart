@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'repository_provider.dart';
 
 final initialThemeModeProvider = Provider<ThemeMode>((ref) {
-  return ThemeMode.dark;
+  return ThemeMode.system;
 });
 
 class ThemeNotifier extends Notifier<ThemeMode> {
@@ -13,27 +13,20 @@ class ThemeNotifier extends Notifier<ThemeMode> {
     return ref.watch(initialThemeModeProvider);
   }
 
+  /// Cycles through Follow System -> Light -> Dark -> Follow System.
   void toggleTheme() {
-    final currentMode = state;
-    final ThemeMode nextMode;
-
-    if (currentMode == ThemeMode.system) {
-      final brightness =
-          WidgetsBinding.instance.platformDispatcher.platformBrightness;
-      nextMode = (brightness == Brightness.dark)
-          ? ThemeMode.light
-          : ThemeMode.dark;
-    } else {
-      nextMode = (currentMode == ThemeMode.dark)
-          ? ThemeMode.light
-          : ThemeMode.dark;
-    }
+    final ThemeMode nextMode = switch (state) {
+      ThemeMode.system => ThemeMode.light,
+      ThemeMode.light => ThemeMode.dark,
+      ThemeMode.dark => ThemeMode.system,
+    };
 
     state = nextMode;
     ref.read(settingsRepositoryProvider).saveThemeMode(nextMode);
   }
 
   void setThemeMode(ThemeMode mode) {
+    if (state == mode) return;
     state = mode;
     ref.read(settingsRepositoryProvider).saveThemeMode(mode);
   }

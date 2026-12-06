@@ -75,21 +75,6 @@ enum IssuePriority {
   }
 }
 
-enum ProjectMode {
-  scrum('scrum', 'Scrum'),
-  kanban('kanban', 'Kanban');
-
-  const ProjectMode(this.jsonValue, this.label);
-  final String jsonValue;
-  final String label;
-
-  static ProjectMode fromString(String? raw) {
-    final normalized = (raw ?? '').trim().toLowerCase();
-    if (normalized == 'kanban') return ProjectMode.kanban;
-    return ProjectMode.scrum;
-  }
-}
-
 enum SprintState {
   active('active'),
   future('future'),

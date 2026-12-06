@@ -47,7 +47,13 @@ class AppTheme {
         ? AppColors.darkSuccessContainer
         : AppColors.lightSuccessContainer;
 
-    // final baseTextTheme = GoogleFonts.interTextTheme();
+    final Color cursorColor = isDark ? AppColors.primary : textPrimary;
+    final Color selectionHighlightColor = isDark
+        ? AppColors.primary.withValues(alpha: 0.25)
+        : AppColors.statusTodo.withValues(alpha: 0.22);
+    final Color selectionHandleColor = isDark
+        ? AppColors.primary
+        : AppColors.statusTodo;
 
     TextStyle mono(
       double size, {
@@ -66,6 +72,17 @@ class AppTheme {
       brightness: brightness,
       scaffoldBackgroundColor: canvasColor,
       fontFamily: GoogleFonts.inter().fontFamily,
+
+      cupertinoOverrideTheme: CupertinoThemeData(
+        brightness: brightness,
+        primaryColor: cursorColor,
+      ),
+
+      textSelectionTheme: TextSelectionThemeData(
+        cursorColor: cursorColor,
+        selectionColor: selectionHighlightColor,
+        selectionHandleColor: selectionHandleColor,
+      ),
 
       extensions: [
         ThittamColors(
@@ -129,6 +146,37 @@ class AppTheme {
           curve: AppAnimations.curveMain,
           duration: AppAnimations.durationMedium,
         ),
+      ),
+
+      datePickerTheme: DatePickerThemeData(
+        backgroundColor: surfaceColor,
+        surfaceTintColor: Colors.transparent,
+        headerBackgroundColor: elevatedColor,
+        headerForegroundColor: textPrimary,
+        dayForegroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return isDark ? AppColors.onPrimary : Colors.white;
+          }
+          if (states.contains(WidgetState.disabled)) return textMuted;
+          return textPrimary;
+        }),
+        dayBackgroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return isDark ? AppColors.primary : textPrimary;
+          }
+          return null;
+        }),
+        todayForegroundColor: WidgetStateProperty.all(
+          isDark ? AppColors.primary : AppColors.statusTodo,
+        ),
+        todayBorder: BorderSide(
+          color: isDark ? AppColors.primary : AppColors.statusTodo,
+        ),
+        confirmButtonStyle: TextButton.styleFrom(
+          foregroundColor: textPrimary,
+          textStyle: GoogleFonts.inter(fontWeight: FontWeight.w600),
+        ),
+        cancelButtonStyle: TextButton.styleFrom(foregroundColor: textSecondary),
       ),
 
       appBarTheme: AppBarTheme(

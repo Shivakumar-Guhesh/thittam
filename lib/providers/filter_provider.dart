@@ -29,8 +29,8 @@ class FilterState {
     this.epicsPanelOpen = true,
     this.boardGroupBy = BoardGroupBy.none,
     this.globalCalendarProjectFilter,
-    this.calendarYear = 2026,
-    this.calendarMonth = 12,
+    required this.calendarYear,
+    required this.calendarMonth,
     this.collapsedNodes = const {},
   });
 
@@ -76,7 +76,10 @@ class FilterState {
 
 class FilterNotifier extends Notifier<FilterState> {
   @override
-  FilterState build() => const FilterState();
+  FilterState build() {
+    final now = DateTime.now();
+    return FilterState(calendarYear: now.year, calendarMonth: now.month);
+  }
 
   void setSearchQuery(String query) =>
       state = state.copyWith(searchQuery: query.trim().toLowerCase());
@@ -137,8 +140,10 @@ class FilterNotifier extends Notifier<FilterState> {
     state = state.copyWith(calendarYear: year, calendarMonth: month);
   }
 
-  void resetCalendarToday() =>
-      state = state.copyWith(calendarYear: 2026, calendarMonth: 12);
+  void resetCalendarToday() {
+    final now = DateTime.now();
+    state = state.copyWith(calendarYear: now.year, calendarMonth: now.month);
+  }
 
   void toggleTreeNode(String nodeId) {
     final next = Set<String>.from(state.collapsedNodes);

@@ -2,9 +2,14 @@ import 'package:flutter/material.dart';
 
 class AppColors {
   // --- Brand Colors (HTML prototype: #F6E820 + #111113 ink) ---
-  static const Color primary = Color(0xFFF6E820);
-  static const Color primaryHover = Color(0xFFE6D810);
-  static const Color onPrimary = Color(0xFF111113);
+  // static const Color primary = Color(0xFFF6E820);
+
+  // static const Color primaryHover = Color(0xFFE6D810);
+  // static const Color onPrimary = Color(0xFF111113);
+
+  static const Color primary = Color(0xFF734226); // Roasted Walnut
+  static const Color primaryHover = Color(0xFF5E341D); // Dark Espresso
+  static const Color onPrimary = Color(0xFFFFFFFF);
 
   // --- Uniform Outline / Border Tokens (shared across Light & Dark) ---
   static const Color uniformBorder = Color(

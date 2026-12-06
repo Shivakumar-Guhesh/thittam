@@ -22,4 +22,35 @@ class CalendarUtils {
     final m = month.toString().padLeft(2, '0');
     return '$year-$m';
   }
+
+  static String todayIsoDate() {
+    final now = DateTime.now();
+    return formatIsoDate(now.year, now.month, now.day);
+  }
+
+  static String isoDateOffset(int days) {
+    final target = DateTime.now().add(Duration(days: days));
+    return formatIsoDate(target.year, target.month, target.day);
+  }
+
+  static String nowIsoTimestamp() => DateTime.now().toIso8601String();
+
+  static String formatDisplayDate(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return '—';
+    final parsed = DateTime.tryParse(raw.trim());
+    if (parsed == null) return raw.trim();
+    final local = parsed.toLocal();
+    return formatIsoDate(local.year, local.month, local.day);
+  }
+
+  static String formatDisplayDateTime(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return '—';
+    final parsed = DateTime.tryParse(raw.trim());
+    if (parsed == null) return raw.trim();
+    final local = parsed.toLocal();
+    final date = formatIsoDate(local.year, local.month, local.day);
+    final hh = local.hour.toString().padLeft(2, '0');
+    final mm = local.minute.toString().padLeft(2, '0');
+    return '$date · $hh:$mm';
+  }
 }
