@@ -15,10 +15,6 @@ class IssueTypeIcon extends StatelessWidget {
         return AppColors.typeEpic;
       case IssueType.story:
         return AppColors.typeStory;
-      case IssueType.task:
-        return AppColors.typeTask;
-      case IssueType.subTask:
-        return AppColors.typeSubtask;
     }
   }
 
@@ -77,50 +73,6 @@ class _IssueTypePainter extends CustomPainter {
           ..lineTo(3.5, 14.6)
           ..close();
         canvas.drawPath(path, paint);
-        break;
-
-      case IssueType.task:
-        final boxPaint = Paint()..color = AppColors.typeTask;
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(
-            const Rect.fromLTWH(2, 2, 12, 12),
-            const Radius.circular(2.2),
-          ),
-          boxPaint,
-        );
-        final checkPaint = Paint()
-          ..color = Colors.white
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.8
-          ..strokeCap = StrokeCap.round
-          ..strokeJoin = StrokeJoin.round;
-        final check = Path()
-          ..moveTo(5.2, 8.2)
-          ..lineTo(7.1, 10.1)
-          ..lineTo(10.8, 6.0);
-        canvas.drawPath(check, checkPaint);
-        break;
-
-      case IssueType.subTask:
-        final strokePaint = Paint()
-          ..color = AppColors.typeSubtask
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.7;
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(
-            const Rect.fromLTWH(2.2, 2.2, 11.6, 11.6),
-            const Radius.circular(2.0),
-          ),
-          strokePaint,
-        );
-        final fillPaint = Paint()..color = AppColors.typeSubtask;
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(
-            const Rect.fromLTWH(5.4, 5.4, 5.2, 5.2),
-            const Radius.circular(1.0),
-          ),
-          fillPaint,
-        );
         break;
     }
 

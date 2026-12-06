@@ -1,32 +1,18 @@
 enum IssueType {
   epic('EPIC'),
-  story('STORY'),
-  task('TASK'),
-  subTask('SUB-TASK');
+  story('STORY');
 
   const IssueType(this.label);
   final String label;
 
-  IssueType get suggestedChildType {
-    switch (this) {
-      case IssueType.epic:
-        return IssueType.story;
-      case IssueType.story:
-        return IssueType.task;
-      case IssueType.task:
-      case IssueType.subTask:
-        return IssueType.subTask;
-    }
-  }
+  bool get isEpic => this == IssueType.epic;
+  bool get isStory => this == IssueType.story;
+
+  IssueType? get childType => this == IssueType.epic ? IssueType.story : null;
 
   static IssueType fromString(String? raw) {
     final normalized = (raw ?? 'STORY').trim().toUpperCase();
-    if (normalized == 'FEATURE') return IssueType.task;
-    for (final value in IssueType.values) {
-      if (value.label == normalized || value.name.toUpperCase() == normalized) {
-        return value;
-      }
-    }
+    if (normalized == 'EPIC') return IssueType.epic;
     return IssueType.story;
   }
 }

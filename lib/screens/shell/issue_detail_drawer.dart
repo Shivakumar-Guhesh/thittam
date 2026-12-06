@@ -5,6 +5,7 @@ import '../../models/enums.dart';
 import '../../models/work_item.dart';
 import '../../providers/navigation_provider.dart';
 import '../../providers/workspace_provider.dart';
+import '../../shared/utils/hierarchy_utils.dart';
 import '../../shared/widgets/app_dropdown.dart';
 import '../../shared/widgets/issue_type_icon.dart';
 import '../../shared/widgets/status_pill.dart';
@@ -28,7 +29,10 @@ class _IssueDetailDrawerState extends ConsumerState<IssueDetailDrawer> {
   late final TextEditingController _pointsController;
   late final TextEditingController _labelsController;
   late final TextEditingController _descController;
+  late final TextEditingController _techNotesController;
   late final TextEditingController _quickChildController;
+  late final TextEditingController _newCriterionController;
+  late final TextEditingController _newReferenceController;
 
   @override
   void initState() {
@@ -37,7 +41,10 @@ class _IssueDetailDrawerState extends ConsumerState<IssueDetailDrawer> {
     _pointsController = TextEditingController();
     _labelsController = TextEditingController();
     _descController = TextEditingController();
+    _techNotesController = TextEditingController();
     _quickChildController = TextEditingController();
+    _newCriterionController = TextEditingController();
+    _newReferenceController = TextEditingController();
     _syncControllers();
   }
 
@@ -56,7 +63,10 @@ class _IssueDetailDrawerState extends ConsumerState<IssueDetailDrawer> {
     _pointsController.text = item.points.toString();
     _labelsController.text = item.labels.join(', ');
     _descController.text = item.description;
+    _techNotesController.text = item.technicalNotes;
     _quickChildController.clear();
+    _newCriterionController.clear();
+    _newReferenceController.clear();
   }
 
   @override
@@ -65,7 +75,10 @@ class _IssueDetailDrawerState extends ConsumerState<IssueDetailDrawer> {
     _pointsController.dispose();
     _labelsController.dispose();
     _descController.dispose();
+    _techNotesController.dispose();
     _quickChildController.dispose();
+    _newCriterionController.dispose();
+    _newReferenceController.dispose();
     super.dispose();
   }
 
@@ -98,8 +111,9 @@ class _IssueDetailDrawerState extends ConsumerState<IssueDetailDrawer> {
     }
   }
 
-  Future<void> _pickDueDate(WorkItem item) async {
-    final initial = DateTime.tryParse(item.dueDate ?? '') ?? DateTime.now();
+  Future<void> _pickDate(WorkItem item, {required bool isStart}) async {
+    final existing = isStart ? item.startDate : item.dueDate;
+    final initial = DateTime.tryParse(existing ?? '') ?? DateTime.now();
     final picked = await showDatePicker(
       context: context,
       initialDate: initial,
@@ -109,11 +123,16 @@ class _IssueDetailDrawerState extends ConsumerState<IssueDetailDrawer> {
     if (picked != null) {
       final m = picked.month.toString().padLeft(2, '0');
       final d = picked.day.toString().padLeft(2, '0');
-      _saveItem(item.copyWith(dueDate: '${picked.year}-$m-$d'));
+      final formatted = '${picked.year}-$m-$d';
+      _saveItem(
+        isStart
+            ? item.copyWith(startDate: formatted)
+            : item.copyWith(dueDate: formatted),
+      );
     }
   }
 
-  void _addChildIssue(WorkItem parent) {
+  void _addChildStory(WorkItem epic) {
     final title = _quickChildController.text.trim();
     if (title.isEmpty) return;
 
@@ -124,25 +143,66 @@ class _IssueDetailDrawerState extends ConsumerState<IssueDetailDrawer> {
     final created = ref
         .read(workspaceProvider.notifier)
         .createWorkItem(
-          projectId: parent.projectId,
-          sprintId: parent.sprintId,
-          type: parent.type.suggestedChildType,
-          parentId: parent.id,
+          projectId: epic.projectId,
+          sprintId: null,
+          type: IssueType.story,
+          parentId: epic.id,
           title: title,
           status: IssueStatus.todo,
           priority: IssuePriority.medium,
           points: 1,
-          dueDate: parent.dueDate ?? todayIso,
+          dueDate: epic.dueDate ?? todayIso,
         );
     _quickChildController.clear();
     ref
         .read(navigationProvider.notifier)
-        .showToast('Added child ${created.id}', undoable: true);
+        .showToast('Added story ${created.id}', undoable: true);
+  }
+
+  void _addAcceptanceCriterion(WorkItem item) {
+    final text = _newCriterionController.text.trim();
+    if (text.isEmpty) return;
+    final updatedList = [
+      ...item.acceptanceCriteria,
+      AcceptanceCriterion(text: text),
+    ];
+    _newCriterionController.clear();
+    _saveItem(item.copyWith(acceptanceCriteria: updatedList));
+  }
+
+  void _toggleCriterion(WorkItem item, int index, bool done) {
+    final updatedList = [
+      for (var i = 0; i < item.acceptanceCriteria.length; i++)
+        i == index
+            ? item.acceptanceCriteria[i].copyWith(done: done)
+            : item.acceptanceCriteria[i],
+    ];
+    _saveItem(item.copyWith(acceptanceCriteria: updatedList));
+  }
+
+  void _removeCriterion(WorkItem item, int index) {
+    final updatedList = [
+      for (var i = 0; i < item.acceptanceCriteria.length; i++)
+        if (i != index) item.acceptanceCriteria[i],
+    ];
+    _saveItem(item.copyWith(acceptanceCriteria: updatedList));
+  }
+
+  void _addReference(WorkItem item) {
+    final refText = _newReferenceController.text.trim();
+    if (refText.isEmpty) return;
+    if (item.references.contains(refText)) {
+      _newReferenceController.clear();
+      return;
+    }
+    _newReferenceController.clear();
+    _saveItem(item.copyWith(references: [...item.references, refText]));
   }
 
   @override
   Widget build(BuildContext context) {
     final colors = context.thittamColors;
+    final errorScheme = Theme.of(context).colorScheme;
 
     ref.listen<WorkItem?>(
       workspaceProvider.select((w) => w.itemById(widget.issueId)),
@@ -162,6 +222,9 @@ class _IssueDetailDrawerState extends ConsumerState<IssueDetailDrawer> {
         if (_descController.text != next.description) {
           _descController.text = next.description;
         }
+        if (_techNotesController.text != next.technicalNotes) {
+          _techNotesController.text = next.technicalNotes;
+        }
       },
     );
 
@@ -171,33 +234,48 @@ class _IssueDetailDrawerState extends ConsumerState<IssueDetailDrawer> {
     if (item == null) return const SizedBox.shrink();
 
     final proj = workspace.projectById(item.projectId);
+    final allProjItems = workspace.itemsForProject(item.projectId);
     final projectSprints = workspace.sprintsForProject(item.projectId);
+    final projectEpics = workspace.epicsForProject(item.projectId);
+    final projectStories = workspace.storiesForProject(item.projectId);
+
     final parent = item.parentId != null
         ? workspace.itemById(item.parentId!)
         : null;
-    final children = workspace.items
-        .where((i) => i.parentId == item.id)
-        .toList();
-    final possibleParents = workspace.items
-        .where((i) => i.projectId == item.projectId && i.id != item.id)
-        .toList();
+    final childStories = item.isEpic
+        ? projectStories.where((s) => s.parentId == item.id).toList()
+        : const <WorkItem>[];
 
-    final doneCount = children
+    final epicPoints = item.isEpic
+        ? HierarchyUtils.computeEpicPoints(item.id, allProjItems)
+        : null;
+    final doneCount = childStories
         .where((c) => c.status == IssueStatus.done)
         .length;
-    final inProgCount = children
+    final inProgCount = childStories
         .where(
           (c) =>
               c.status == IssueStatus.inProgress ||
               c.status == IssueStatus.review,
         )
         .length;
-    final donePct = children.isEmpty
+    final donePct = childStories.isEmpty
         ? 0
-        : ((doneCount / children.length) * 100).round();
-    final inProgPct = children.isEmpty
+        : ((doneCount / childStories.length) * 100).round();
+    final inProgPct = childStories.isEmpty
         ? 0
-        : ((inProgCount / children.length) * 100).round();
+        : ((inProgCount / childStories.length) * 100).round();
+
+    final unresolvedBlockers = workspace.unresolvedBlockersFor(item);
+    final downstreamDependents = workspace.dependentsOf(item.id);
+    final eligibleBlockers = projectStories
+        .where(
+          (s) =>
+              s.id != item.id &&
+              !item.dependsOn.contains(s.id) &&
+              !workspace.wouldCreateDependencyCycle(item.id, s.id),
+        )
+        .toList();
 
     return Material(
       color: colors.surface,
@@ -232,6 +310,28 @@ class _IssueDetailDrawerState extends ConsumerState<IssueDetailDrawer> {
                       fontWeight: FontWeight.w700,
                     ),
                   ),
+                  if (item.isStory && unresolvedBlockers.isNotEmpty) ...[
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: errorScheme.errorContainer,
+                        borderRadius: BorderRadius.circular(
+                          AppSizes.radiusXSmall,
+                        ),
+                      ),
+                      child: Text(
+                        'BLOCKED',
+                        style: context.typography.monoMicro.copyWith(
+                          color: errorScheme.error,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
                   if (proj != null) ...[
                     const SizedBox(width: 6),
                     Flexible(
@@ -305,7 +405,7 @@ class _IssueDetailDrawerState extends ConsumerState<IssueDetailDrawer> {
                   ),
                   const SizedBox(height: 16),
 
-                  // Status, Priority, Story Points
+                  // Status, Priority, (Story Points for Story / Issue Type for Epic)
                   Row(
                     children: [
                       Expanded(
@@ -355,92 +455,151 @@ class _IssueDetailDrawerState extends ConsumerState<IssueDetailDrawer> {
                       ),
                       const SizedBox(width: 10),
                       Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const _DrawerFieldLabel('STORY POINTS'),
-                            TextField(
-                              controller: _pointsController,
-                              keyboardType: TextInputType.number,
-                              style: context.typography.monoMedium,
-                              onSubmitted: (v) {
-                                _saveItem(
-                                  item.copyWith(points: int.tryParse(v) ?? 0),
-                                );
-                              },
-                              onEditingComplete: () {
-                                final pts =
-                                    int.tryParse(_pointsController.text) ?? 0;
-                                if (pts != item.points) {
-                                  _saveItem(item.copyWith(points: pts));
-                                }
-                              },
-                            ),
-                          ],
-                        ),
+                        child: item.isStory
+                            ? Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const _DrawerFieldLabel('STORY POINTS'),
+                                  TextField(
+                                    controller: _pointsController,
+                                    keyboardType: TextInputType.number,
+                                    style: context.typography.monoMedium,
+                                    onSubmitted: (v) {
+                                      _saveItem(
+                                        item.copyWith(
+                                          points: int.tryParse(v) ?? 0,
+                                        ),
+                                      );
+                                    },
+                                    onEditingComplete: () {
+                                      final pts =
+                                          int.tryParse(
+                                            _pointsController.text,
+                                          ) ??
+                                          0;
+                                      if (pts != item.points) {
+                                        _saveItem(item.copyWith(points: pts));
+                                      }
+                                    },
+                                  ),
+                                ],
+                              )
+                            : Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const _DrawerFieldLabel('ISSUE TYPE'),
+                                  AppDropdown<IssueType>(
+                                    expanded: true,
+                                    value: item.type,
+                                    options: IssueType.values
+                                        .map(
+                                          (t) => AppDropdownOption(
+                                            value: t,
+                                            label: t.label,
+                                            leading: IssueTypeIcon(
+                                              type: t,
+                                              size: 12,
+                                            ),
+                                          ),
+                                        )
+                                        .toList(),
+                                    onChanged: (v) =>
+                                        _saveItem(item.copyWith(type: v)),
+                                  ),
+                                ],
+                              ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 14),
 
-                  // Issue Type, Sprint, Due Date
+                  if (item.isStory) ...[
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const _DrawerFieldLabel('ISSUE TYPE'),
+                              AppDropdown<IssueType>(
+                                expanded: true,
+                                value: item.type,
+                                options: IssueType.values
+                                    .map(
+                                      (t) => AppDropdownOption(
+                                        value: t,
+                                        label: t.label,
+                                        leading: IssueTypeIcon(
+                                          type: t,
+                                          size: 12,
+                                        ),
+                                      ),
+                                    )
+                                    .toList(),
+                                onChanged: (v) =>
+                                    _saveItem(item.copyWith(type: v)),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const _DrawerFieldLabel('SPRINT'),
+                              AppDropdown<String?>(
+                                expanded: true,
+                                value:
+                                    projectSprints.any(
+                                      (s) => s.id == item.sprintId,
+                                    )
+                                    ? item.sprintId
+                                    : null,
+                                options: [
+                                  const AppDropdownOption<String?>(
+                                    value: null,
+                                    label: 'Backlog',
+                                  ),
+                                  ...projectSprints.map(
+                                    (s) => AppDropdownOption<String?>(
+                                      value: s.id,
+                                      label: s.name,
+                                    ),
+                                  ),
+                                ],
+                                onChanged: (v) => _saveItem(
+                                  item.copyWith(
+                                    sprintId: v,
+                                    clearSprintId: v == null,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                  ],
+
+                  // Start Date & Due Date
                   Row(
                     children: [
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const _DrawerFieldLabel('ISSUE TYPE'),
-                            AppDropdown<IssueType>(
-                              expanded: true,
-                              value: item.type,
-                              options: IssueType.values
-                                  .map(
-                                    (t) => AppDropdownOption(
-                                      value: t,
-                                      label: t.label,
-                                      leading: IssueTypeIcon(type: t, size: 12),
-                                    ),
-                                  )
-                                  .toList(),
-                              onChanged: (v) =>
-                                  _saveItem(item.copyWith(type: v)),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const _DrawerFieldLabel('SPRINT'),
-                            AppDropdown<String?>(
-                              expanded: true,
-                              value:
-                                  projectSprints.any(
-                                    (s) => s.id == item.sprintId,
-                                  )
-                                  ? item.sprintId
+                            const _DrawerFieldLabel('START DATE'),
+                            _DatePickerField(
+                              value: item.startDate,
+                              placeholder: 'Pick start',
+                              onTap: () => _pickDate(item, isStart: true),
+                              onClear: item.startDate != null
+                                  ? () => _saveItem(
+                                      item.copyWith(clearStartDate: true),
+                                    )
                                   : null,
-                              options: [
-                                const AppDropdownOption<String?>(
-                                  value: null,
-                                  label: 'Backlog',
-                                ),
-                                ...projectSprints.map(
-                                  (s) => AppDropdownOption<String?>(
-                                    value: s.id,
-                                    label: s.name,
-                                  ),
-                                ),
-                              ],
-                              onChanged: (v) => _saveItem(
-                                item.copyWith(
-                                  sprintId: v,
-                                  clearSprintId: v == null,
-                                ),
-                              ),
                             ),
                           ],
                         ),
@@ -451,33 +610,10 @@ class _IssueDetailDrawerState extends ConsumerState<IssueDetailDrawer> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             const _DrawerFieldLabel('DUE DATE'),
-                            InkWell(
-                              onTap: () => _pickDueDate(item),
-                              child: Container(
-                                height: AppSizes.inputHeight,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: colors.elevated,
-                                  borderRadius: BorderRadius.circular(
-                                    AppSizes.radiusMedium,
-                                  ),
-                                  border: Border.all(
-                                    color: colors.uniformBorder,
-                                  ),
-                                ),
-                                alignment: Alignment.centerLeft,
-                                child: Text(
-                                  item.dueDate ?? 'Pick date',
-                                  overflow: TextOverflow.ellipsis,
-                                  style: context.typography.monoSmall.copyWith(
-                                    color: item.dueDate != null
-                                        ? colors.textPrimary
-                                        : colors.textMuted,
-                                  ),
-                                ),
-                              ),
+                            _DatePickerField(
+                              value: item.dueDate,
+                              placeholder: 'Pick due date',
+                              onTap: () => _pickDate(item, isStart: false),
                             ),
                           ],
                         ),
@@ -486,54 +622,59 @@ class _IssueDetailDrawerState extends ConsumerState<IssueDetailDrawer> {
                   ),
                   const SizedBox(height: 14),
 
-                  // Parent / Epic Link
-                  const _DrawerFieldLabel('PARENT / EPIC'),
-                  AppDropdown<String?>(
-                    expanded: true,
-                    value: possibleParents.any((p) => p.id == item.parentId)
-                        ? item.parentId
-                        : null,
-                    options: [
-                      const AppDropdownOption<String?>(
-                        value: null,
-                        label: 'None (Top-Level Root)',
+                  // Parent Epic (Stories only)
+                  if (item.isStory) ...[
+                    const _DrawerFieldLabel('PARENT EPIC'),
+                    AppDropdown<String?>(
+                      expanded: true,
+                      value: projectEpics.any((e) => e.id == item.parentId)
+                          ? item.parentId
+                          : null,
+                      options: [
+                        const AppDropdownOption<String?>(
+                          value: null,
+                          label: 'None (Standalone Story)',
+                        ),
+                        ...projectEpics.map(
+                          (e) => AppDropdownOption<String?>(
+                            value: e.id,
+                            label: '${e.id} — ${e.title}',
+                            leading: const IssueTypeIcon(
+                              type: IssueType.epic,
+                              size: 12,
+                            ),
+                          ),
+                        ),
+                      ],
+                      onChanged: (v) => _saveItem(
+                        item.copyWith(parentId: v, clearParentId: v == null),
                       ),
-                      ...possibleParents.map(
-                        (p) => AppDropdownOption<String?>(
-                          value: p.id,
-                          label: '${p.id} — ${p.title}',
-                          leading: IssueTypeIcon(type: p.type, size: 12),
+                    ),
+                    if (parent != null) ...[
+                      const SizedBox(height: 6),
+                      InkWell(
+                        onTap: () => ref
+                            .read(navigationProvider.notifier)
+                            .openIssueDrawer(parent.id),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const IssueTypeIcon(type: IssueType.epic, size: 12),
+                            const SizedBox(width: 5),
+                            Text(
+                              'Open parent epic ${parent.id} →',
+                              style: TextStyle(
+                                fontSize: AppSizes.fontXXSmall,
+                                color: colors.textSecondary,
+                                decoration: TextDecoration.underline,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ],
-                    onChanged: (v) => _saveItem(
-                      item.copyWith(parentId: v, clearParentId: v == null),
-                    ),
-                  ),
-                  if (parent != null) ...[
-                    const SizedBox(height: 6),
-                    InkWell(
-                      onTap: () => ref
-                          .read(navigationProvider.notifier)
-                          .openIssueDrawer(parent.id),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IssueTypeIcon(type: parent.type, size: 12),
-                          const SizedBox(width: 5),
-                          Text(
-                            'Open parent ${parent.id} →',
-                            style: TextStyle(
-                              fontSize: AppSizes.fontXXSmall,
-                              color: colors.textSecondary,
-                              decoration: TextDecoration.underline,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                    const SizedBox(height: 14),
                   ],
-                  const SizedBox(height: 14),
 
                   // Labels / Tags
                   const _DrawerFieldLabel('LABELS / TAGS (COMMA-SEPARATED)'),
@@ -605,6 +746,393 @@ class _IssueDetailDrawerState extends ConsumerState<IssueDetailDrawer> {
                   ),
                   const SizedBox(height: 14),
 
+                  // Technical Notes
+                  const _DrawerFieldLabel('TECHNICAL NOTES (INLINE)'),
+                  TextField(
+                    controller: _techNotesController,
+                    maxLines: 3,
+                    style: TextStyle(
+                      fontSize: AppSizes.fontXSmall,
+                      color: colors.textPrimary,
+                      height: 1.45,
+                    ),
+                    decoration: const InputDecoration(
+                      hintText:
+                          'Implementation notes, schema changes, edge cases...',
+                    ),
+                    onEditingComplete: () {
+                      if (_techNotesController.text != item.technicalNotes) {
+                        _saveItem(
+                          item.copyWith(
+                            technicalNotes: _techNotesController.text,
+                          ),
+                        );
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 16),
+
+                  // Acceptance Criteria (Stories only)
+                  if (item.isStory) ...[
+                    _SectionContainer(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              _DrawerFieldLabel(
+                                'ACCEPTANCE CRITERIA (${item.completedCriteriaCount}/${item.acceptanceCriteria.length})',
+                              ),
+                              if (item.acceptanceCriteria.isNotEmpty)
+                                Text(
+                                  '${((item.completedCriteriaCount / item.acceptanceCriteria.length) * 100).round()}% met',
+                                  style: context.typography.monoMicro.copyWith(
+                                    color: colors.textMuted,
+                                  ),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          for (
+                            var idx = 0;
+                            idx < item.acceptanceCriteria.length;
+                            idx++
+                          )
+                            Container(
+                              margin: const EdgeInsets.only(bottom: 6),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: colors.elevated,
+                                borderRadius: BorderRadius.circular(
+                                  AppSizes.radiusMedium,
+                                ),
+                                border: Border.all(color: colors.uniformBorder),
+                              ),
+                              child: Row(
+                                children: [
+                                  Checkbox(
+                                    value: item.acceptanceCriteria[idx].done,
+                                    visualDensity: VisualDensity.compact,
+                                    onChanged: (v) {
+                                      if (v != null) {
+                                        _toggleCriterion(item, idx, v);
+                                      }
+                                    },
+                                  ),
+                                  Expanded(
+                                    child: Text(
+                                      item.acceptanceCriteria[idx].text,
+                                      style: TextStyle(
+                                        fontSize: AppSizes.fontXSmall,
+                                        color: item.acceptanceCriteria[idx].done
+                                            ? colors.textMuted
+                                            : colors.textPrimary,
+                                        decoration:
+                                            item.acceptanceCriteria[idx].done
+                                            ? TextDecoration.lineThrough
+                                            : null,
+                                      ),
+                                    ),
+                                  ),
+                                  IconButton(
+                                    onPressed: () =>
+                                        _removeCriterion(item, idx),
+                                    icon: Icon(
+                                      Icons.close_rounded,
+                                      size: 14,
+                                      color: colors.textMuted,
+                                    ),
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          const SizedBox(height: 4),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextField(
+                                  controller: _newCriterionController,
+                                  style: TextStyle(
+                                    fontSize: AppSizes.fontXSmall,
+                                    color: colors.textPrimary,
+                                  ),
+                                  decoration: const InputDecoration(
+                                    hintText: '+ Add acceptance criterion...',
+                                  ),
+                                  onSubmitted: (_) =>
+                                      _addAcceptanceCriterion(item),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              OutlinedButton(
+                                onPressed: () => _addAcceptanceCriterion(item),
+                                child: const Text('Add'),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+
+                    // Depends On (Blockers) & Downstream Blocks
+                    _SectionContainer(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _DrawerFieldLabel(
+                            'DEPENDS ON (BLOCKERS · ${item.dependsOn.length})',
+                          ),
+                          if (unresolvedBlockers.isNotEmpty) ...[
+                            const SizedBox(height: 4),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color: errorScheme.errorContainer,
+                                borderRadius: BorderRadius.circular(
+                                  AppSizes.radiusMedium,
+                                ),
+                              ),
+                              child: Text(
+                                'Blocked by ${unresolvedBlockers.length} unfinished ${unresolvedBlockers.length == 1 ? 'story' : 'stories'}.',
+                                style: TextStyle(
+                                  fontSize: AppSizes.fontXXSmall,
+                                  fontWeight: FontWeight.w600,
+                                  color: errorScheme.error,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                          ],
+                          for (final depId in item.dependsOn)
+                            Builder(
+                              builder: (context) {
+                                final dep = workspace.itemById(depId);
+                                return Padding(
+                                  padding: const EdgeInsets.only(bottom: 6),
+                                  child: InkWell(
+                                    onTap: dep != null
+                                        ? () => ref
+                                              .read(navigationProvider.notifier)
+                                              .openIssueDrawer(dep.id)
+                                        : null,
+                                    borderRadius: BorderRadius.circular(
+                                      AppSizes.radiusMedium,
+                                    ),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 7,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: colors.elevated,
+                                        borderRadius: BorderRadius.circular(
+                                          AppSizes.radiusMedium,
+                                        ),
+                                        border: Border.all(
+                                          color: colors.uniformBorder,
+                                        ),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          const IssueTypeIcon(
+                                            type: IssueType.story,
+                                            size: 13,
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Text(
+                                            depId,
+                                            style: context.typography.monoSmall
+                                                .copyWith(
+                                                  color: colors.textMuted,
+                                                ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            child: Text(
+                                              dep?.title ?? 'Unknown story',
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: AppSizes.fontXSmall,
+                                                color: colors.textPrimary,
+                                              ),
+                                            ),
+                                          ),
+                                          if (dep != null) ...[
+                                            const SizedBox(width: 6),
+                                            StatusPill(status: dep.status),
+                                          ],
+                                          const SizedBox(width: 4),
+                                          InkWell(
+                                            onTap: () => _saveItem(
+                                              item.copyWith(
+                                                dependsOn: item.dependsOn
+                                                    .where((id) => id != depId)
+                                                    .toList(),
+                                              ),
+                                            ),
+                                            child: Padding(
+                                              padding: const EdgeInsets.all(4),
+                                              child: Icon(
+                                                Icons.close_rounded,
+                                                size: 14,
+                                                color: colors.textMuted,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          if (eligibleBlockers.isNotEmpty)
+                            AppDropdown<String?>(
+                              expanded: true,
+                              value: null,
+                              options: [
+                                const AppDropdownOption<String?>(
+                                  value: null,
+                                  label: '+ Add blocker story...',
+                                ),
+                                ...eligibleBlockers.map(
+                                  (s) => AppDropdownOption<String?>(
+                                    value: s.id,
+                                    label: '${s.id} — ${s.title}',
+                                    leading: const IssueTypeIcon(
+                                      type: IssueType.story,
+                                      size: 12,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                              onChanged: (val) {
+                                if (val != null &&
+                                    !item.dependsOn.contains(val)) {
+                                  _saveItem(
+                                    item.copyWith(
+                                      dependsOn: [...item.dependsOn, val],
+                                    ),
+                                  );
+                                }
+                              },
+                            ),
+                          if (downstreamDependents.isNotEmpty) ...[
+                            const SizedBox(height: 12),
+                            _DrawerFieldLabel(
+                              'BLOCKS (DOWNSTREAM · ${downstreamDependents.length})',
+                            ),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: downstreamDependents.map((dep) {
+                                return InkWell(
+                                  onTap: () => ref
+                                      .read(navigationProvider.notifier)
+                                      .openIssueDrawer(dep.id),
+                                  borderRadius: BorderRadius.circular(
+                                    AppSizes.radiusSmall,
+                                  ),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: colors.elevated,
+                                      borderRadius: BorderRadius.circular(
+                                        AppSizes.radiusSmall,
+                                      ),
+                                      border: Border.all(
+                                        color: colors.uniformBorder,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      '${dep.id} · ${dep.title}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: context.typography.monoMicro
+                                          .copyWith(color: colors.textPrimary),
+                                    ),
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
+
+                  // References / Links
+                  _SectionContainer(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _DrawerFieldLabel(
+                          'REFERENCES / LINKS (${item.references.length})',
+                        ),
+                        if (item.references.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: item.references.map((refStr) {
+                              return Chip(
+                                label: Text(
+                                  refStr,
+                                  style: context.typography.monoMicro,
+                                ),
+                                onDeleted: () => _saveItem(
+                                  item.copyWith(
+                                    references: item.references
+                                        .where((r) => r != refStr)
+                                        .toList(),
+                                  ),
+                                ),
+                                visualDensity: VisualDensity.compact,
+                              );
+                            }).toList(),
+                          ),
+                          const SizedBox(height: 8),
+                        ],
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: _newReferenceController,
+                                style: TextStyle(
+                                  fontSize: AppSizes.fontXSmall,
+                                  color: colors.textPrimary,
+                                ),
+                                decoration: const InputDecoration(
+                                  hintText: '+ Add file path, doc, or URL...',
+                                ),
+                                onSubmitted: (_) => _addReference(item),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            OutlinedButton(
+                              onPressed: () => _addReference(item),
+                              child: const Text('Add'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+
                   // Auto-captured Event Timestamps
                   Container(
                     padding: const EdgeInsets.all(12),
@@ -640,148 +1168,176 @@ class _IssueDetailDrawerState extends ConsumerState<IssueDetailDrawer> {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 18),
 
-                  // Child Issues + Segmented Progress Bar + Quick Add
-                  Container(
-                    padding: const EdgeInsets.only(top: 14),
-                    decoration: BoxDecoration(
-                      border: Border(
-                        top: BorderSide(color: colors.uniformBorder),
-                      ),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              'CHILD ISSUES (${children.length})',
-                              style: TextStyle(
-                                fontSize: AppSizes.fontXXSmall,
-                                fontWeight: FontWeight.w600,
-                                letterSpacing: 0.6,
-                                color: colors.textMuted,
-                              ),
-                            ),
-                            Text(
-                              '$donePct% done',
-                              style: context.typography.monoSmall,
-                            ),
-                          ],
-                        ),
-                        if (children.isNotEmpty) ...[
-                          const SizedBox(height: 8),
-                          Container(
-                            height: AppSizes.progressBarThickHeight,
-                            decoration: BoxDecoration(
-                              color: colors.elevated,
-                              borderRadius: BorderRadius.circular(
-                                AppSizes.radiusMax,
-                              ),
-                              border: Border.all(color: colors.uniformBorder),
-                            ),
-                            clipBehavior: Clip.antiAlias,
-                            child: Row(
-                              children: [
-                                if (donePct > 0)
-                                  Flexible(
-                                    flex: donePct,
-                                    child: Container(
-                                      color: AppColors.statusDone,
-                                    ),
-                                  ),
-                                if (inProgPct > 0)
-                                  Flexible(
-                                    flex: inProgPct,
-                                    child: Container(
-                                      color: AppColors.statusInProgress,
-                                    ),
-                                  ),
-                                if (100 - donePct - inProgPct > 0)
-                                  Spacer(flex: 100 - donePct - inProgPct),
-                              ],
-                            ),
-                          ),
-                        ],
-                        const SizedBox(height: 10),
-                        ...children.map(
-                          (child) => Padding(
-                            padding: const EdgeInsets.only(bottom: 6),
-                            child: InkWell(
-                              onTap: () => ref
-                                  .read(navigationProvider.notifier)
-                                  .openIssueDrawer(child.id),
-                              borderRadius: BorderRadius.circular(
-                                AppSizes.radiusMedium,
-                              ),
-                              child: Container(
-                                padding: const EdgeInsets.all(10),
-                                decoration: BoxDecoration(
-                                  color: colors.elevated,
-                                  borderRadius: BorderRadius.circular(
-                                    AppSizes.radiusMedium,
-                                  ),
-                                  border: Border.all(
-                                    color: colors.uniformBorder,
-                                  ),
+                  // Child Stories + Segmented Progress Bar + Quick Add (Epics only)
+                  if (item.isEpic) ...[
+                    const SizedBox(height: 18),
+                    _SectionContainer(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                'CHILD STORIES (${childStories.length})',
+                                style: TextStyle(
+                                  fontSize: AppSizes.fontXXSmall,
+                                  fontWeight: FontWeight.w600,
+                                  letterSpacing: 0.6,
+                                  color: colors.textMuted,
                                 ),
-                                child: Row(
-                                  children: [
-                                    IssueTypeIcon(type: child.type, size: 14),
-                                    const SizedBox(width: 8),
-                                    Text(
-                                      child.id,
-                                      style: context.typography.monoSmall
-                                          .copyWith(color: colors.textMuted),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Text(
-                                        child.title,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: AppSizes.fontXSmall,
-                                          fontWeight: FontWeight.w500,
-                                          color: colors.textPrimary,
-                                        ),
+                              ),
+                              Text(
+                                '${epicPoints?.done ?? 0}/${epicPoints?.total ?? 0} pts · $donePct% done',
+                                style: context.typography.monoSmall,
+                              ),
+                            ],
+                          ),
+                          if (childStories.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            Container(
+                              height: AppSizes.progressBarThickHeight,
+                              decoration: BoxDecoration(
+                                color: colors.elevated,
+                                borderRadius: BorderRadius.circular(
+                                  AppSizes.radiusMax,
+                                ),
+                                border: Border.all(color: colors.uniformBorder),
+                              ),
+                              clipBehavior: Clip.antiAlias,
+                              child: Row(
+                                children: [
+                                  if (donePct > 0)
+                                    Flexible(
+                                      flex: donePct,
+                                      child: Container(
+                                        color: AppColors.statusDone,
                                       ),
                                     ),
-                                    const SizedBox(width: 8),
-                                    StatusPill(status: child.status),
-                                  ],
-                                ),
+                                  if (inProgPct > 0)
+                                    Flexible(
+                                      flex: inProgPct,
+                                      child: Container(
+                                        color: AppColors.statusInProgress,
+                                      ),
+                                    ),
+                                  if (100 - donePct - inProgPct > 0)
+                                    Spacer(flex: 100 - donePct - inProgPct),
+                                ],
                               ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextField(
-                                controller: _quickChildController,
-                                style: TextStyle(
-                                  fontSize: AppSizes.fontXSmall,
-                                  color: colors.textPrimary,
-                                ),
-                                decoration: const InputDecoration(
-                                  hintText: '+ Add a child issue...',
-                                ),
-                                onSubmitted: (_) => _addChildIssue(item),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            OutlinedButton(
-                              onPressed: () => _addChildIssue(item),
-                              child: const Text('Add'),
                             ),
                           ],
-                        ),
-                      ],
+                          const SizedBox(height: 10),
+                          ...childStories.map((child) {
+                            final childBlocked = workspace.isItemBlocked(child);
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 6),
+                              child: InkWell(
+                                onTap: () => ref
+                                    .read(navigationProvider.notifier)
+                                    .openIssueDrawer(child.id),
+                                borderRadius: BorderRadius.circular(
+                                  AppSizes.radiusMedium,
+                                ),
+                                child: Container(
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: colors.elevated,
+                                    borderRadius: BorderRadius.circular(
+                                      AppSizes.radiusMedium,
+                                    ),
+                                    border: Border.all(
+                                      color: colors.uniformBorder,
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      IssueTypeIcon(type: child.type, size: 14),
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        child.id,
+                                        style: context.typography.monoSmall
+                                            .copyWith(color: colors.textMuted),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          child.title,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: AppSizes.fontXSmall,
+                                            fontWeight: FontWeight.w500,
+                                            color: colors.textPrimary,
+                                          ),
+                                        ),
+                                      ),
+                                      if (childBlocked) ...[
+                                        const SizedBox(width: 6),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 5,
+                                            vertical: 1,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: errorScheme.errorContainer,
+                                            borderRadius: BorderRadius.circular(
+                                              AppSizes.radiusXSmall,
+                                            ),
+                                          ),
+                                          child: Text(
+                                            'BLK',
+                                            style: context.typography.monoMicro
+                                                .copyWith(
+                                                  color: errorScheme.error,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                          ),
+                                        ),
+                                      ],
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        '${child.points}p',
+                                        style: context.typography.monoMicro
+                                            .copyWith(
+                                              color: colors.textSecondary,
+                                            ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      StatusPill(status: child.status),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            );
+                          }),
+                          const SizedBox(height: 4),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextField(
+                                  controller: _quickChildController,
+                                  style: TextStyle(
+                                    fontSize: AppSizes.fontXSmall,
+                                    color: colors.textPrimary,
+                                  ),
+                                  decoration: const InputDecoration(
+                                    hintText: '+ Add a story...',
+                                  ),
+                                  onSubmitted: (_) => _addChildStory(item),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              OutlinedButton(
+                                onPressed: () => _addChildStory(item),
+                                child: const Text('Add Story'),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),
@@ -807,15 +1363,17 @@ class _IssueDetailDrawerState extends ConsumerState<IssueDetailDrawer> {
                           .showToast('Deleted ${item.id}', undoable: true);
                     },
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: Theme.of(context).colorScheme.error,
+                      foregroundColor: errorScheme.error,
                       backgroundColor: colors.elevated,
                     ),
-                    child: const Text('Delete Issue'),
+                    child: Text(item.isEpic ? 'Delete Epic' : 'Delete Story'),
                   ),
                   ElevatedButton(
                     onPressed: () {
                       final trimmedTitle = _titleController.text.trim();
-                      final pts = int.tryParse(_pointsController.text) ?? 0;
+                      final pts = item.isStory
+                          ? (int.tryParse(_pointsController.text) ?? 0)
+                          : 0;
                       final labels = _labelsController.text
                           .split(',')
                           .map((s) => s.trim())
@@ -828,6 +1386,7 @@ class _IssueDetailDrawerState extends ConsumerState<IssueDetailDrawer> {
                         points: pts,
                         labels: labels,
                         description: _descController.text,
+                        technicalNotes: _techNotesController.text,
                       );
                       final changed = ref
                           .read(workspaceProvider.notifier)
@@ -844,6 +1403,81 @@ class _IssueDetailDrawerState extends ConsumerState<IssueDetailDrawer> {
                 ],
               ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SectionContainer extends StatelessWidget {
+  final Widget child;
+
+  const _SectionContainer({required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.only(top: 14),
+      decoration: BoxDecoration(
+        border: Border(
+          top: BorderSide(color: context.thittamColors.uniformBorder),
+        ),
+      ),
+      child: child,
+    );
+  }
+}
+
+class _DatePickerField extends StatelessWidget {
+  final String? value;
+  final String placeholder;
+  final VoidCallback onTap;
+  final VoidCallback? onClear;
+
+  const _DatePickerField({
+    required this.value,
+    required this.placeholder,
+    required this.onTap,
+    this.onClear,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.thittamColors;
+    return InkWell(
+      onTap: onTap,
+      child: Container(
+        height: AppSizes.inputHeight,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          color: colors.elevated,
+          borderRadius: BorderRadius.circular(AppSizes.radiusMedium),
+          border: Border.all(color: colors.uniformBorder),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                value ?? placeholder,
+                overflow: TextOverflow.ellipsis,
+                style: context.typography.monoSmall.copyWith(
+                  color: value != null ? colors.textPrimary : colors.textMuted,
+                ),
+              ),
+            ),
+            if (onClear != null)
+              InkWell(
+                onTap: onClear,
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 6),
+                  child: Icon(
+                    Icons.close_rounded,
+                    size: 14,
+                    color: colors.textMuted,
+                  ),
+                ),
+              ),
           ],
         ),
       ),

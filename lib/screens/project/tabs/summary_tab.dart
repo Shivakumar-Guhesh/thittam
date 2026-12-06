@@ -41,29 +41,33 @@ class SummaryTab extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.thittamColors;
-    final pItems = ref.watch(workspaceProvider).itemsForProject(project.id);
-    final total = pItems.length;
-    final doneItems = pItems
+    final workspace = ref.watch(workspaceProvider);
+    final pItems = workspace.itemsForProject(project.id);
+    final stories = pItems.where((i) => i.isStory).toList();
+    final totalStories = stories.length;
+    final doneStories = stories
         .where((i) => i.status == IssueStatus.done)
         .toList();
-    final inProgItems = pItems
+    final inProgStories = stories
         .where((i) => i.status == IssueStatus.inProgress)
         .toList();
-    final upcomingItems = pItems
-        .where((i) => i.dueDate != null && i.status != IssueStatus.done)
+    final blockedStories = stories
+        .where(
+          (i) => i.status != IssueStatus.done && workspace.isItemBlocked(i),
+        )
         .toList();
-    final totalPts = pItems.fold<int>(0, (sum, i) => sum + i.points);
-    final donePts = doneItems.fold<int>(0, (sum, i) => sum + i.points);
+    final totalPts = stories.fold<int>(0, (sum, i) => sum + i.points);
+    final donePts = doneStories.fold<int>(0, (sum, i) => sum + i.points);
 
     final kpiCards = [
       _SummaryKpiCard(
-        label: 'Completed Issues',
-        value: '${doneItems.length}',
-        trailing: 'of $total',
+        label: 'Completed Stories',
+        value: '${doneStories.length}',
+        trailing: 'of $totalStories',
       ),
       _SummaryKpiCard(
-        label: 'In Progress',
-        value: '${inProgItems.length}',
+        label: 'Stories In Progress',
+        value: '${inProgStories.length}',
         trailing: 'Active work',
         trailingMuted: true,
       ),
@@ -73,9 +77,9 @@ class SummaryTab extends ConsumerWidget {
         trailing: 'of $totalPts pts',
       ),
       _SummaryKpiCard(
-        label: 'Upcoming Deadlines',
-        value: '${upcomingItems.length}',
-        trailing: 'Scheduled',
+        label: 'Blocked Stories',
+        value: '${blockedStories.length}',
+        trailing: 'Unresolved deps',
         trailingMuted: true,
       ),
     ];
@@ -141,7 +145,7 @@ class SummaryTab extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'STATUS OVERVIEW',
+            'STORY STATUS OVERVIEW',
             style: TextStyle(
               fontSize: AppSizes.fontXSmall,
               fontWeight: FontWeight.w700,
@@ -153,8 +157,10 @@ class SummaryTab extends ConsumerWidget {
           for (final st in IssueStatus.values) ...[
             Builder(
               builder: (context) {
-                final count = pItems.where((i) => i.status == st).length;
-                final pct = total == 0 ? 0 : ((count / total) * 100).round();
+                final count = stories.where((i) => i.status == st).length;
+                final pct = totalStories == 0
+                    ? 0
+                    : ((count / totalStories) * 100).round();
                 final accent = StatusPill.accentColorFor(st);
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 10),
@@ -233,7 +239,7 @@ class SummaryTab extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'TYPES OF WORK',
+            'HIERARCHY BREAKDOWN',
             style: TextStyle(
               fontSize: AppSizes.fontXSmall,
               fontWeight: FontWeight.w700,
@@ -247,7 +253,10 @@ class SummaryTab extends ConsumerWidget {
               builder: (context) {
                 final t = IssueType.values[idx];
                 final count = pItems.where((i) => i.type == t).length;
-                final pct = total == 0 ? 0 : ((count / total) * 100).round();
+                final totalAll = pItems.length;
+                final pct = totalAll == 0
+                    ? 0
+                    : ((count / totalAll) * 100).round();
                 return Container(
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   decoration: BoxDecoration(
@@ -307,7 +316,7 @@ class SummaryTab extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'PRIORITY BREAKDOWN',
+            'STORY PRIORITY BREAKDOWN',
             style: TextStyle(
               fontSize: AppSizes.fontXSmall,
               fontWeight: FontWeight.w700,
@@ -320,7 +329,7 @@ class SummaryTab extends ConsumerWidget {
             Builder(
               builder: (context) {
                 final prio = IssuePriority.values[idx];
-                final count = pItems.where((i) => i.priority == prio).length;
+                final count = stories.where((i) => i.priority == prio).length;
                 return Container(
                   padding: const EdgeInsets.symmetric(vertical: 7),
                   decoration: BoxDecoration(
@@ -339,7 +348,7 @@ class SummaryTab extends ConsumerWidget {
                     children: [
                       PriorityBadge(priority: prio),
                       Text(
-                        '$count issues',
+                        '$count stories',
                         style: context.typography.monoMedium.copyWith(
                           fontWeight: FontWeight.w600,
                         ),

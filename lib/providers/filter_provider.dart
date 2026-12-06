@@ -12,6 +12,7 @@ class FilterState {
   final IssueType? filterType;
   final IssuePriority? filterPriority;
   final String? filterLabel;
+  final bool onlyBlocked;
   final String? backlogEpicFilter;
   final bool epicsPanelOpen;
   final BoardGroupBy boardGroupBy;
@@ -25,6 +26,7 @@ class FilterState {
     this.filterType,
     this.filterPriority,
     this.filterLabel,
+    this.onlyBlocked = false,
     this.backlogEpicFilter,
     this.epicsPanelOpen = true,
     this.boardGroupBy = BoardGroupBy.none,
@@ -42,6 +44,7 @@ class FilterState {
     bool clearFilterPriority = false,
     String? filterLabel,
     bool clearFilterLabel = false,
+    bool? onlyBlocked,
     String? backlogEpicFilter,
     bool clearBacklogEpicFilter = false,
     bool? epicsPanelOpen,
@@ -59,6 +62,7 @@ class FilterState {
           ? null
           : (filterPriority ?? this.filterPriority),
       filterLabel: clearFilterLabel ? null : (filterLabel ?? this.filterLabel),
+      onlyBlocked: onlyBlocked ?? this.onlyBlocked,
       backlogEpicFilter: clearBacklogEpicFilter
           ? null
           : (backlogEpicFilter ?? this.backlogEpicFilter),
@@ -96,6 +100,9 @@ class FilterNotifier extends Notifier<FilterState> {
     filterLabel: label,
     clearFilterLabel: label == null,
   );
+
+  void toggleOnlyBlocked() =>
+      state = state.copyWith(onlyBlocked: !state.onlyBlocked);
 
   void toggleBacklogEpicFilter(String? epicId) {
     if (epicId == null || state.backlogEpicFilter == epicId) {
@@ -184,20 +191,15 @@ final filteredProjectItemsProvider = Provider.family<List<WorkItem>, String>((
         !item.labels.contains(filter.filterLabel)) {
       return false;
     }
+    if (filter.onlyBlocked && !workspace.isItemBlocked(item)) {
+      return false;
+    }
 
     if (filter.backlogEpicFilter != null &&
         nav.projectTab == ProjectTab.backlog) {
       final epicId = filter.backlogEpicFilter!;
       final matchesDirect = item.id == epicId || item.parentId == epicId;
-      final parent = item.parentId != null
-          ? workspace.itemById(item.parentId!)
-          : null;
-      final grandParent = parent?.parentId != null
-          ? workspace.itemById(parent!.parentId!)
-          : null;
-      final matchesAncestor =
-          parent?.parentId == epicId || grandParent?.parentId == epicId;
-      if (!matchesDirect && !matchesAncestor) return false;
+      if (!matchesDirect) return false;
     }
 
     if (filter.searchQuery.isNotEmpty) {

@@ -7,7 +7,7 @@ class HierarchyUtils {
     List<WorkItem> allProjectItems,
   ) {
     final children = allProjectItems
-        .where((i) => i.parentId == itemId)
+        .where((i) => i.isStory && i.parentId == itemId)
         .toList();
     if (children.isEmpty) {
       for (final item in allProjectItems) {
@@ -18,11 +18,27 @@ class HierarchyUtils {
       return 0;
     }
 
+    final doneCount = children
+        .where((c) => c.status == IssueStatus.done)
+        .length;
+    return ((doneCount / children.length) * 100).round();
+  }
+
+  static ({int done, int total}) computeEpicPoints(
+    String epicId,
+    List<WorkItem> allProjectItems,
+  ) {
+    var done = 0;
     var total = 0;
-    for (final child in children) {
-      total += computeSubtreeProgress(child.id, allProjectItems);
+    for (final item in allProjectItems) {
+      if (item.isStory && item.parentId == epicId) {
+        total += item.points;
+        if (item.status == IssueStatus.done) {
+          done += item.points;
+        }
+      }
     }
-    return (total / children.length).round();
+    return (done: done, total: total);
   }
 
   static bool subtreeMatchesFilter(

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../constants/app_routes.dart';
 import '../../models/enums.dart';
+import '../../models/work_item.dart';
 import '../../providers/navigation_provider.dart';
 import '../../providers/workspace_provider.dart';
 import '../../shared/widgets/app_dropdown.dart';
@@ -66,9 +67,14 @@ class _QuickCreateModalState extends ConsumerState<QuickCreateModal> {
   IssuePriority _selectedPriority = IssuePriority.medium;
   final _titleController = TextEditingController();
   final _descController = TextEditingController();
+  final _techNotesController = TextEditingController();
   final _pointsController = TextEditingController(text: '3');
+  final _startDateController = TextEditingController();
   late final TextEditingController _dueDateController;
+  final _acceptanceCriteriaController = TextEditingController();
   final _labelsController = TextEditingController();
+  final _referencesController = TextEditingController();
+  final List<String> _selectedDependsOn = [];
 
   // New Project Form State
   final _projectFormKey = GlobalKey<FormState>();
@@ -103,27 +109,34 @@ class _QuickCreateModalState extends ConsumerState<QuickCreateModal> {
         (workspace.projectById(nav.activeProjectId)?.id ??
             (workspace.projects.isNotEmpty ? workspace.projects.first.id : ''));
     _selectedType = widget.presetType ?? IssueType.story;
-    _selectedParentId = widget.presetParentId;
-    _selectedSprintId = widget.presetSprintId == 'BACKLOG'
-        ? null
-        : widget.presetSprintId;
+    _selectedParentId = _selectedType == IssueType.story
+        ? widget.presetParentId
+        : null;
+    _selectedSprintId =
+        (_selectedType == IssueType.story && widget.presetSprintId != 'BACKLOG')
+        ? widget.presetSprintId
+        : null;
   }
 
   @override
   void dispose() {
     _titleController.dispose();
     _descController.dispose();
+    _techNotesController.dispose();
     _pointsController.dispose();
+    _startDateController.dispose();
     _dueDateController.dispose();
+    _acceptanceCriteriaController.dispose();
     _labelsController.dispose();
+    _referencesController.dispose();
     _projNameController.dispose();
     _projMilestoneController.dispose();
     _projDescController.dispose();
     super.dispose();
   }
 
-  Future<void> _pickDueDate() async {
-    final parsed = DateTime.tryParse(_dueDateController.text) ?? DateTime.now();
+  Future<void> _pickDate(TextEditingController controller) async {
+    final parsed = DateTime.tryParse(controller.text) ?? DateTime.now();
     final picked = await showDatePicker(
       context: context,
       initialDate: parsed,
@@ -131,7 +144,7 @@ class _QuickCreateModalState extends ConsumerState<QuickCreateModal> {
       lastDate: DateTime(2035),
     );
     if (picked != null) {
-      _dueDateController.text = _formatDate(picked);
+      setState(() => controller.text = _formatDate(picked));
     }
   }
 
@@ -139,26 +152,48 @@ class _QuickCreateModalState extends ConsumerState<QuickCreateModal> {
     if (_selectedProjectId.isEmpty) return;
     if (!(_itemFormKey.currentState?.validate() ?? false)) return;
 
+    final isStory = _selectedType == IssueType.story;
     final labels = _labelsController.text
         .split(',')
         .map((e) => e.trim())
         .where((e) => e.isNotEmpty)
         .toList();
+    final references = _referencesController.text
+        .split(',')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    final criteria = isStory
+        ? _acceptanceCriteriaController.text
+              .split('\n')
+              .map((e) => e.trim())
+              .where((e) => e.isNotEmpty)
+              .map((e) => AcceptanceCriterion(text: e))
+              .toList()
+        : const <AcceptanceCriterion>[];
+
+    final startDateText = _startDateController.text.trim();
+    final dueDateText = _dueDateController.text.trim();
 
     final created = ref
         .read(workspaceProvider.notifier)
         .createWorkItem(
           projectId: _selectedProjectId,
-          sprintId: _selectedSprintId,
+          sprintId: isStory ? _selectedSprintId : null,
           type: _selectedType,
-          parentId: _selectedParentId,
+          parentId: isStory ? _selectedParentId : null,
           title: _titleController.text,
           description: _descController.text,
+          technicalNotes: _techNotesController.text.trim(),
           status: _selectedStatus,
           priority: _selectedPriority,
-          points: int.tryParse(_pointsController.text) ?? 0,
-          dueDate: _dueDateController.text,
+          points: isStory ? (int.tryParse(_pointsController.text) ?? 0) : 0,
+          startDate: startDateText.isEmpty ? null : startDateText,
+          dueDate: dueDateText.isEmpty ? null : dueDateText,
           labels: labels,
+          acceptanceCriteria: criteria,
+          dependsOn: isStory ? List<String>.from(_selectedDependsOn) : const [],
+          references: references,
         );
 
     Navigator.of(context).pop();
@@ -200,7 +235,6 @@ class _QuickCreateModalState extends ConsumerState<QuickCreateModal> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              // Modal Header & Mode Switcher Tabs
               Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: AppSizes.spaceMedium + 4,
@@ -305,8 +339,13 @@ class _QuickCreateModalState extends ConsumerState<QuickCreateModal> {
         workspace.projects.any((p) => p.id == _selectedProjectId)
         ? _selectedProjectId
         : workspace.projects.first.id;
-    final candidates = workspace.itemsForProject(effectiveProjId);
+    final epics = workspace.epicsForProject(effectiveProjId);
+    final stories = workspace.storiesForProject(effectiveProjId);
     final openSprints = workspace.sprintsForProject(effectiveProjId);
+    final isStory = _selectedType == IssueType.story;
+    final availableDependencies = stories
+        .where((s) => !_selectedDependsOn.contains(s.id))
+        .toList();
 
     return Form(
       key: _itemFormKey,
@@ -342,6 +381,7 @@ class _QuickCreateModalState extends ConsumerState<QuickCreateModal> {
                         _selectedProjectId = val;
                         _selectedParentId = null;
                         _selectedSprintId = null;
+                        _selectedDependsOn.clear();
                       });
                     },
                   ),
@@ -363,67 +403,83 @@ class _QuickCreateModalState extends ConsumerState<QuickCreateModal> {
                           ),
                         )
                         .toList(),
-                    onChanged: (val) => setState(() => _selectedType = val),
+                    onChanged: (val) {
+                      setState(() {
+                        _selectedType = val;
+                        if (val == IssueType.epic) {
+                          _selectedParentId = null;
+                          _selectedSprintId = null;
+                          _selectedDependsOn.clear();
+                        }
+                      });
+                    },
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                child: _LabeledField(
-                  label: 'PARENT / EPIC LINK',
-                  child: AppDropdown<String?>(
-                    expanded: true,
-                    value: candidates.any((c) => c.id == _selectedParentId)
-                        ? _selectedParentId
-                        : null,
-                    options: [
-                      const AppDropdownOption<String?>(
-                        value: null,
-                        label: 'None (Top-Level)',
-                      ),
-                      ...candidates.map(
-                        (c) => AppDropdownOption<String?>(
-                          value: c.id,
-                          label: '${c.id} — ${c.title}',
-                          leading: IssueTypeIcon(type: c.type, size: 12),
+          if (isStory) ...[
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: _LabeledField(
+                    label: 'PARENT EPIC',
+                    child: AppDropdown<String?>(
+                      expanded: true,
+                      value: epics.any((e) => e.id == _selectedParentId)
+                          ? _selectedParentId
+                          : null,
+                      options: [
+                        const AppDropdownOption<String?>(
+                          value: null,
+                          label: 'None (Standalone Story)',
                         ),
-                      ),
-                    ],
-                    onChanged: (val) => setState(() => _selectedParentId = val),
+                        ...epics.map(
+                          (e) => AppDropdownOption<String?>(
+                            value: e.id,
+                            label: '${e.id} — ${e.title}',
+                            leading: const IssueTypeIcon(
+                              type: IssueType.epic,
+                              size: 12,
+                            ),
+                          ),
+                        ),
+                      ],
+                      onChanged: (val) =>
+                          setState(() => _selectedParentId = val),
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _LabeledField(
-                  label: 'SPRINT ASSIGNMENT',
-                  child: AppDropdown<String?>(
-                    expanded: true,
-                    value: openSprints.any((s) => s.id == _selectedSprintId)
-                        ? _selectedSprintId
-                        : null,
-                    options: [
-                      const AppDropdownOption<String?>(
-                        value: null,
-                        label: 'Backlog',
-                      ),
-                      ...openSprints.map(
-                        (s) => AppDropdownOption<String?>(
-                          value: s.id,
-                          label: '${s.name} (${s.state.jsonValue})',
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _LabeledField(
+                    label: 'SPRINT ASSIGNMENT',
+                    child: AppDropdown<String?>(
+                      expanded: true,
+                      value: openSprints.any((s) => s.id == _selectedSprintId)
+                          ? _selectedSprintId
+                          : null,
+                      options: [
+                        const AppDropdownOption<String?>(
+                          value: null,
+                          label: 'Backlog',
                         ),
-                      ),
-                    ],
-                    onChanged: (val) => setState(() => _selectedSprintId = val),
+                        ...openSprints.map(
+                          (s) => AppDropdownOption<String?>(
+                            value: s.id,
+                            label: '${s.name} (${s.state.jsonValue})',
+                          ),
+                        ),
+                      ],
+                      onChanged: (val) =>
+                          setState(() => _selectedSprintId = val),
+                    ),
                   ),
                 ),
-              ),
-            ],
-          ),
+              ],
+            ),
+          ],
           const SizedBox(height: 14),
           _LabeledField(
             label: 'SUMMARY',
@@ -433,8 +489,10 @@ class _QuickCreateModalState extends ConsumerState<QuickCreateModal> {
                 fontSize: AppSizes.fontXSmall,
                 color: colors.textPrimary,
               ),
-              decoration: const InputDecoration(
-                hintText: 'e.g., Implement sprint velocity & burndown widget',
+              decoration: InputDecoration(
+                hintText: isStory
+                    ? 'e.g., Implement sprint velocity & burndown widget'
+                    : 'e.g., Core Authentication & Session Management',
               ),
               validator: (v) => (v == null || v.trim().isEmpty)
                   ? 'Summary is required'
@@ -451,93 +509,192 @@ class _QuickCreateModalState extends ConsumerState<QuickCreateModal> {
                 fontSize: AppSizes.fontXSmall,
                 color: colors.textPrimary,
               ),
-              decoration: const InputDecoration(
-                hintText:
-                    'Acceptance criteria, technical notes, or edge cases...',
+              decoration: InputDecoration(
+                hintText: isStory
+                    ? 'User outcome, scope, and context...'
+                    : 'Epic goals, milestone scope, and deliverables...',
               ),
             ),
           ),
           const SizedBox(height: 14),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final isNarrow = constraints.maxWidth < 400;
-              final statusField = _LabeledField(
-                label: 'STATUS',
-                child: AppDropdown<IssueStatus>(
-                  expanded: true,
-                  value: _selectedStatus,
-                  options: IssueStatus.values
-                      .map((s) => AppDropdownOption(value: s, label: s.label))
-                      .toList(),
-                  onChanged: (v) => setState(() => _selectedStatus = v),
-                ),
-              );
-              final priorityField = _LabeledField(
-                label: 'PRIORITY',
-                child: AppDropdown<IssuePriority>(
-                  expanded: true,
-                  value: _selectedPriority,
-                  options: IssuePriority.values
-                      .map((p) => AppDropdownOption(value: p, label: p.label))
-                      .toList(),
-                  onChanged: (v) => setState(() => _selectedPriority = v),
-                ),
-              );
-              final pointsField = _LabeledField(
-                label: 'STORY POINTS',
-                child: TextFormField(
-                  controller: _pointsController,
-                  keyboardType: TextInputType.number,
-                  style: context.typography.monoMedium,
-                ),
-              );
-              final dueDateField = _LabeledField(
-                label: 'DUE DATE',
-                child: TextFormField(
-                  controller: _dueDateController,
-                  readOnly: true,
-                  onTap: _pickDueDate,
-                  style: TextStyle(
-                    fontSize: AppSizes.fontXSmall,
-                    color: colors.textPrimary,
+          _LabeledField(
+            label: 'TECHNICAL NOTES',
+            child: TextFormField(
+              controller: _techNotesController,
+              maxLines: 2,
+              style: TextStyle(
+                fontSize: AppSizes.fontXSmall,
+                color: colors.textPrimary,
+              ),
+              decoration: const InputDecoration(
+                hintText: 'Architecture hints, API contracts, edge cases...',
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: _LabeledField(
+                  label: 'STATUS',
+                  child: AppDropdown<IssueStatus>(
+                    expanded: true,
+                    value: _selectedStatus,
+                    options: IssueStatus.values
+                        .map((s) => AppDropdownOption(value: s, label: s.label))
+                        .toList(),
+                    onChanged: (v) => setState(() => _selectedStatus = v),
                   ),
                 ),
-              );
-
-              if (isNarrow) {
-                return Column(
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(child: statusField),
-                        const SizedBox(width: 10),
-                        Expanded(child: priorityField),
-                      ],
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _LabeledField(
+                  label: 'PRIORITY',
+                  child: AppDropdown<IssuePriority>(
+                    expanded: true,
+                    value: _selectedPriority,
+                    options: IssuePriority.values
+                        .map((p) => AppDropdownOption(value: p, label: p.label))
+                        .toList(),
+                    onChanged: (v) => setState(() => _selectedPriority = v),
+                  ),
+                ),
+              ),
+              if (isStory) ...[
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _LabeledField(
+                    label: 'STORY POINTS',
+                    child: TextFormField(
+                      controller: _pointsController,
+                      keyboardType: TextInputType.number,
+                      style: context.typography.monoMedium,
                     ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(child: pointsField),
-                        const SizedBox(width: 10),
-                        Expanded(child: dueDateField),
-                      ],
-                    ),
-                  ],
-                );
-              }
-              return Row(
-                children: [
-                  Expanded(child: statusField),
-                  const SizedBox(width: 10),
-                  Expanded(child: priorityField),
-                  const SizedBox(width: 10),
-                  Expanded(child: pointsField),
-                  const SizedBox(width: 10),
-                  Expanded(child: dueDateField),
-                ],
-              );
-            },
+                  ),
+                ),
+              ],
+            ],
           ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: _LabeledField(
+                  label: 'START DATE',
+                  child: TextFormField(
+                    controller: _startDateController,
+                    readOnly: true,
+                    onTap: () => _pickDate(_startDateController),
+                    style: TextStyle(
+                      fontSize: AppSizes.fontXSmall,
+                      color: colors.textPrimary,
+                    ),
+                    decoration: InputDecoration(
+                      hintText: 'Optional',
+                      suffixIcon: _startDateController.text.isNotEmpty
+                          ? IconButton(
+                              icon: const Icon(Icons.close, size: 14),
+                              onPressed: () =>
+                                  setState(() => _startDateController.clear()),
+                            )
+                          : null,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _LabeledField(
+                  label: 'DUE DATE',
+                  child: TextFormField(
+                    controller: _dueDateController,
+                    readOnly: true,
+                    onTap: () => _pickDate(_dueDateController),
+                    style: TextStyle(
+                      fontSize: AppSizes.fontXSmall,
+                      color: colors.textPrimary,
+                    ),
+                    decoration: const InputDecoration(hintText: 'YYYY-MM-DD'),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (isStory) ...[
+            const SizedBox(height: 14),
+            _LabeledField(
+              label: 'ACCEPTANCE CRITERIA (ONE PER LINE)',
+              child: TextFormField(
+                controller: _acceptanceCriteriaController,
+                maxLines: 3,
+                style: TextStyle(
+                  fontSize: AppSizes.fontXSmall,
+                  color: colors.textPrimary,
+                ),
+                decoration: const InputDecoration(
+                  hintText: 'Given a valid payload...\nThen the story appears in backlog...',
+                ),
+              ),
+            ),
+            if (stories.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              _LabeledField(
+                label: 'DEPENDS ON (STORIES)',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (availableDependencies.isNotEmpty)
+                      AppDropdown<String?>(
+                        expanded: true,
+                        value: null,
+                        options: [
+                          const AppDropdownOption<String?>(
+                            value: null,
+                            label: '+ Add blocker story...',
+                          ),
+                          ...availableDependencies.map(
+                            (s) => AppDropdownOption<String?>(
+                              value: s.id,
+                              label: '${s.id} — ${s.title}',
+                              leading: const IssueTypeIcon(
+                                type: IssueType.story,
+                                size: 12,
+                              ),
+                            ),
+                          ),
+                        ],
+                        onChanged: (val) {
+                          if (val != null &&
+                              !_selectedDependsOn.contains(val)) {
+                            setState(() => _selectedDependsOn.add(val));
+                          }
+                        },
+                      ),
+                    if (_selectedDependsOn.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: _selectedDependsOn.map((depId) {
+                          return Chip(
+                            label: Text(
+                              depId,
+                              style: context.typography.monoMicro,
+                            ),
+                            onDeleted: () => setState(
+                              () => _selectedDependsOn.remove(depId),
+                            ),
+                            visualDensity: VisualDensity.compact,
+                          );
+                        }).toList(),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ],
           const SizedBox(height: 14),
           _LabeledField(
             label: 'LABELS / TAGS (COMMA-SEPARATED)',
@@ -549,6 +706,20 @@ class _QuickCreateModalState extends ConsumerState<QuickCreateModal> {
               ),
               decoration: const InputDecoration(
                 hintText: 'e.g., ui, sprint-engine, local-first',
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          _LabeledField(
+            label: 'REFERENCES (COMMA-SEPARATED)',
+            child: TextFormField(
+              controller: _referencesController,
+              style: TextStyle(
+                fontSize: AppSizes.fontXSmall,
+                color: colors.textPrimary,
+              ),
+              decoration: const InputDecoration(
+                hintText: 'e.g., docs/spec.md, https://example.com/pr/12',
               ),
             ),
           ),
@@ -568,7 +739,7 @@ class _QuickCreateModalState extends ConsumerState<QuickCreateModal> {
                 const SizedBox(width: 8),
                 ElevatedButton(
                   onPressed: _submitWorkItem,
-                  child: const Text('Create Issue'),
+                  child: Text(isStory ? 'Create Story' : 'Create Epic'),
                 ),
               ],
             ),

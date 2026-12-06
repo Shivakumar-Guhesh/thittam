@@ -184,7 +184,7 @@ class _ProjectsCarouselState extends ConsumerState<ProjectsCarousel> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Create a project to start tracking epics, stories, and tasks locally.',
+                        'Create a project to start tracking epics and stories locally.',
                         style: TextStyle(
                           fontSize: AppSizes.fontXSmall,
                           color: colors.textSecondary,
@@ -312,13 +312,15 @@ class _ProjectPortfolioCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.thittamColors;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final doneCount = items.where((i) => i.status == IssueStatus.done).length;
-    final pct = items.isEmpty ? 0 : ((doneCount / items.length) * 100).round();
-
-    final epics = items.where((i) => i.type == IssueType.epic).length;
-    final stories = items.where((i) => i.type == IssueType.story).length;
-    final tasks = items.where((i) => i.type == IssueType.task).length;
-    final subtasks = items.where((i) => i.type == IssueType.subTask).length;
+    final epics = items.where((i) => i.isEpic).length;
+    final stories = items.where((i) => i.isStory).toList();
+    final doneStories = stories
+        .where((i) => i.status == IssueStatus.done)
+        .length;
+    final totalPts = stories.fold<int>(0, (sum, i) => sum + i.points);
+    final pct = stories.isEmpty
+        ? 0
+        : ((doneStories / stories.length) * 100).round();
 
     return UniformCard(
       onTap: onTap,
@@ -427,7 +429,7 @@ class _ProjectPortfolioCard extends StatelessWidget {
                                 ),
                               ),
                               Text(
-                                '$doneCount/${items.length} done',
+                                '$doneStories/${stories.length} stories',
                                 style: TextStyle(
                                   fontSize: AppSizes.fontMicro,
                                   color: colors.textMuted,
@@ -481,16 +483,23 @@ class _ProjectPortfolioCard extends StatelessWidget {
                       const SizedBox(height: 10),
                       Row(
                         children: [
-                          _TypeCountChip(type: IssueType.epic, count: epics),
-                          const SizedBox(width: 6),
-                          _TypeCountChip(type: IssueType.story, count: stories),
-                          const SizedBox(width: 6),
-                          _TypeCountChip(type: IssueType.task, count: tasks),
-                          const SizedBox(width: 6),
-                          _TypeCountChip(
-                            type: IssueType.subTask,
-                            count: subtasks,
+                          _MetricChip(
+                            leading: const IssueTypeIcon(
+                              type: IssueType.epic,
+                              size: 12,
+                            ),
+                            label: '$epics Epics',
                           ),
+                          const SizedBox(width: 6),
+                          _MetricChip(
+                            leading: const IssueTypeIcon(
+                              type: IssueType.story,
+                              size: 12,
+                            ),
+                            label: '${stories.length} Stories',
+                          ),
+                          const SizedBox(width: 6),
+                          _MetricChip(label: '$totalPts pts'),
                         ],
                       ),
                     ],
@@ -505,11 +514,11 @@ class _ProjectPortfolioCard extends StatelessWidget {
   }
 }
 
-class _TypeCountChip extends StatelessWidget {
-  final IssueType type;
-  final int count;
+class _MetricChip extends StatelessWidget {
+  final Widget? leading;
+  final String label;
 
-  const _TypeCountChip({required this.type, required this.count});
+  const _MetricChip({this.leading, required this.label});
 
   @override
   Widget build(BuildContext context) {
@@ -525,12 +534,14 @@ class _TypeCountChip extends StatelessWidget {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            IssueTypeIcon(type: type, size: 12),
-            const SizedBox(width: 4),
-            Text(
-              '$count',
-              style: context.typography.monoMedium.copyWith(
-                fontWeight: FontWeight.w700,
+            if (leading != null) ...[leading!, const SizedBox(width: 4)],
+            Flexible(
+              child: Text(
+                label,
+                overflow: TextOverflow.ellipsis,
+                style: context.typography.monoMicro.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
           ],

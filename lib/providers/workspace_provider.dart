@@ -79,6 +79,49 @@ class WorkspaceState {
     return items.where((i) => i.projectId == projectId).toList();
   }
 
+  List<WorkItem> epicsForProject(String projectId) {
+    return items.where((i) => i.projectId == projectId && i.isEpic).toList();
+  }
+
+  List<WorkItem> storiesForProject(String projectId) {
+    return items.where((i) => i.projectId == projectId && i.isStory).toList();
+  }
+
+  List<WorkItem> unresolvedBlockersFor(WorkItem item) {
+    if (item.dependsOn.isEmpty) return const [];
+    final blockers = <WorkItem>[];
+    for (final depId in item.dependsOn) {
+      final dep = itemById(depId);
+      if (dep != null && dep.status != IssueStatus.done) {
+        blockers.add(dep);
+      }
+    }
+    return blockers;
+  }
+
+  bool isItemBlocked(WorkItem item) => unresolvedBlockersFor(item).isNotEmpty;
+
+  List<WorkItem> dependentsOf(String itemId) {
+    return items.where((i) => i.dependsOn.contains(itemId)).toList();
+  }
+
+  /// Returns true if adding [candidateDepId] to [itemId.dependsOn] creates a cycle.
+  bool wouldCreateDependencyCycle(String itemId, String candidateDepId) {
+    if (itemId == candidateDepId) return true;
+    final visited = <String>{};
+    final queue = <String>[candidateDepId];
+    while (queue.isNotEmpty) {
+      final currentId = queue.removeLast();
+      if (currentId == itemId) return true;
+      if (!visited.add(currentId)) continue;
+      final current = itemById(currentId);
+      if (current != null) {
+        queue.addAll(current.dependsOn);
+      }
+    }
+    return false;
+  }
+
   String generateNextId(
     String projectId, {
     String fallbackPrefix = WorkspaceConstants.defaultProjectPrefix,
@@ -489,6 +532,17 @@ class WorkspaceNotifier extends Notifier<WorkspaceState> {
     return target;
   }
 
+  String? _validatedEpicParentId(String projectId, String? candidateParentId) {
+    if (candidateParentId == null || candidateParentId.isEmpty) return null;
+    final parent = state.itemById(candidateParentId);
+    if (parent != null &&
+        parent.projectId == projectId &&
+        parent.type == IssueType.epic) {
+      return parent.id;
+    }
+    return null;
+  }
+
   WorkItem createWorkItem({
     required String projectId,
     String? sprintId,
@@ -496,11 +550,16 @@ class WorkspaceNotifier extends Notifier<WorkspaceState> {
     String? parentId,
     required String title,
     String description = '',
+    String technicalNotes = '',
     IssueStatus status = IssueStatus.todo,
     IssuePriority priority = IssuePriority.medium,
     int points = 3,
+    String? startDate,
     String? dueDate,
     List<String> labels = const [],
+    List<AcceptanceCriterion> acceptanceCriteria = const [],
+    List<String> dependsOn = const [],
+    List<String> references = const [],
   }) {
     final prefix = ref.read(settingsProvider).defaultPrefix;
     final id = state.generateNextId(projectId, fallbackPrefix: prefix);
@@ -509,21 +568,39 @@ class WorkspaceNotifier extends Notifier<WorkspaceState> {
         status == IssueStatus.inProgress || status == IssueStatus.review;
     final isClosed = status == IssueStatus.done;
 
+    final effectiveSprintId =
+        (!type.isEpic && sprintId != null && sprintId.isNotEmpty)
+        ? sprintId
+        : null;
+    final effectiveParentId = type.isEpic
+        ? null
+        : _validatedEpicParentId(projectId, parentId);
+    final effectivePoints = type.isEpic ? 0 : points;
+
     final item = WorkItem(
       id: id,
       projectId: projectId,
-      sprintId: (sprintId != null && sprintId.isNotEmpty) ? sprintId : null,
+      sprintId: effectiveSprintId,
       type: type,
-      parentId: (parentId != null && parentId.isNotEmpty) ? parentId : null,
+      parentId: effectiveParentId,
       title: title.trim(),
       description: description.trim(),
+      technicalNotes: technicalNotes.trim(),
       status: status,
       priority: priority,
-      points: points,
+      points: effectivePoints,
+      startDate: (startDate != null && startDate.trim().isNotEmpty)
+          ? startDate.trim()
+          : null,
       dueDate: (dueDate != null && dueDate.trim().isNotEmpty)
           ? dueDate.trim()
           : null,
       labels: labels,
+      acceptanceCriteria: type.isEpic ? const [] : acceptanceCriteria,
+      dependsOn: type.isEpic
+          ? const []
+          : dependsOn.where((d) => d != id).toList(),
+      references: references,
       createdAt: timestamp,
       updatedAt: timestamp,
       startedAt: isStarted ? timestamp : null,
@@ -542,7 +619,7 @@ class WorkspaceNotifier extends Notifier<WorkspaceState> {
     return item;
   }
 
-  static bool _listsEqual(List<String> a, List<String> b) {
+  static bool _listsEqual<T>(List<T> a, List<T> b) {
     if (a.length != b.length) return false;
     for (var i = 0; i < a.length; i++) {
       if (a[i] != b[i]) return false;
@@ -551,49 +628,82 @@ class WorkspaceNotifier extends Notifier<WorkspaceState> {
   }
 
   bool updateWorkItem(WorkItem updated) {
-    final existing = state.itemById(updated.id);
+    final validParentId = _validatedEpicParentId(
+      updated.projectId,
+      updated.parentId,
+    );
+    final normalized = updated.type.isEpic
+        ? updated.copyWith(
+            clearSprintId: true,
+            clearParentId: true,
+            points: 0,
+            acceptanceCriteria: const [],
+            dependsOn: const [],
+          )
+        : updated.copyWith(
+            parentId: validParentId,
+            clearParentId: validParentId == null,
+            dependsOn: updated.dependsOn.where((d) => d != updated.id).toList(),
+          );
+
+    final existing = state.itemById(normalized.id);
     if (existing != null &&
-        existing.title == updated.title &&
-        existing.description == updated.description &&
-        existing.status == updated.status &&
-        existing.priority == updated.priority &&
-        existing.points == updated.points &&
-        existing.type == updated.type &&
-        existing.sprintId == updated.sprintId &&
-        existing.parentId == updated.parentId &&
-        existing.dueDate == updated.dueDate &&
-        _listsEqual(existing.labels, updated.labels)) {
+        existing.title == normalized.title &&
+        existing.description == normalized.description &&
+        existing.technicalNotes == normalized.technicalNotes &&
+        existing.status == normalized.status &&
+        existing.priority == normalized.priority &&
+        existing.points == normalized.points &&
+        existing.type == normalized.type &&
+        existing.sprintId == normalized.sprintId &&
+        existing.parentId == normalized.parentId &&
+        existing.startDate == normalized.startDate &&
+        existing.dueDate == normalized.dueDate &&
+        _listsEqual(existing.labels, normalized.labels) &&
+        _listsEqual(
+          existing.acceptanceCriteria,
+          normalized.acceptanceCriteria,
+        ) &&
+        _listsEqual(existing.dependsOn, normalized.dependsOn) &&
+        _listsEqual(existing.references, normalized.references)) {
       return false;
     }
 
     final timestamp = CalendarUtils.nowIsoTimestamp();
 
     final bool movedToActiveWork =
-        updated.status == IssueStatus.inProgress ||
-        updated.status == IssueStatus.review;
+        normalized.status == IssueStatus.inProgress ||
+        normalized.status == IssueStatus.review;
     final String? nextStartedAt =
-        (updated.startedAt ?? existing?.startedAt) ??
+        (normalized.startedAt ?? existing?.startedAt) ??
         (movedToActiveWork ? timestamp : null);
 
-    final bool isNowDone = updated.status == IssueStatus.done;
+    final bool isNowDone = normalized.status == IssueStatus.done;
     final bool wasDone = existing?.status == IssueStatus.done;
     final String? nextClosedAt = isNowDone
         ? (wasDone
-              ? (existing?.closedAt ?? updated.closedAt ?? timestamp)
+              ? (existing?.closedAt ?? normalized.closedAt ?? timestamp)
               : timestamp)
         : null;
 
-    final stamped = updated.copyWith(
-      createdAt: updated.createdAt ?? existing?.createdAt ?? timestamp,
+    final stamped = normalized.copyWith(
+      createdAt: normalized.createdAt ?? existing?.createdAt ?? timestamp,
       updatedAt: timestamp,
       startedAt: nextStartedAt,
       closedAt: nextClosedAt,
       clearClosedAt: !isNowDone,
     );
 
-    final nextItems = state.items
-        .map((i) => i.id == stamped.id ? stamped : i)
-        .toList();
+    final nextItems = state.items.map((i) {
+      if (i.id == stamped.id) return stamped;
+      if (existing != null &&
+          existing.isEpic &&
+          stamped.isStory &&
+          i.parentId == stamped.id) {
+        return i.copyWith(clearParentId: true, updatedAt: timestamp);
+      }
+      return i;
+    }).toList();
 
     _commitMutation(
       actionLabel: 'Update ${stamped.id}',
@@ -626,14 +736,21 @@ class WorkspaceNotifier extends Notifier<WorkspaceState> {
     if (target == null) return;
 
     final timestamp = CalendarUtils.nowIsoTimestamp();
-    final nextItems = state.items
-        .where((i) => i.id != itemId)
-        .map(
-          (i) => i.parentId == itemId
-              ? i.copyWith(clearParentId: true, updatedAt: timestamp)
-              : i,
-        )
-        .toList();
+    final nextItems = state.items.where((i) => i.id != itemId).map((i) {
+      var next = i;
+      var changed = false;
+      if (i.parentId == itemId) {
+        next = next.copyWith(clearParentId: true);
+        changed = true;
+      }
+      if (i.dependsOn.contains(itemId)) {
+        next = next.copyWith(
+          dependsOn: i.dependsOn.where((d) => d != itemId).toList(),
+        );
+        changed = true;
+      }
+      return changed ? next.copyWith(updatedAt: timestamp) : i;
+    }).toList();
 
     _commitMutation(
       actionLabel: 'Delete ${target.id}',
@@ -657,6 +774,9 @@ class WorkspaceNotifier extends Notifier<WorkspaceState> {
     final stampedItems = importedItems
         .map(
           (i) => i.copyWith(
+            clearSprintId: i.isEpic,
+            clearParentId: i.isEpic,
+            points: i.isEpic ? 0 : i.points,
             createdAt: i.createdAt ?? timestamp,
             updatedAt: i.updatedAt ?? timestamp,
           ),

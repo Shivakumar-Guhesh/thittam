@@ -10,10 +10,10 @@ import '../../../providers/navigation_provider.dart';
 import '../../../providers/workspace_provider.dart';
 import '../../../shared/responsive.dart';
 import '../../../shared/utils/calendar_utils.dart';
+import '../../../shared/utils/hierarchy_utils.dart';
 import '../../../shared/widgets/app_dropdown.dart';
 import '../../../shared/widgets/issue_type_icon.dart';
 import '../../../shared/widgets/priority_badge.dart';
-import '../../../shared/widgets/tier_badge.dart';
 import '../../../shared/widgets/uniform_card.dart';
 import '../../../theme/app_colors.dart';
 import '../../../theme/app_sizes.dart';
@@ -39,7 +39,10 @@ class BacklogTab extends ConsumerWidget {
     final filter = ref.watch(filterProvider);
 
     final allProjItems = workspace.itemsForProject(project.id);
-    final epics = allProjItems.where((i) => i.type == IssueType.epic).toList();
+    final epics = workspace.epicsForProject(project.id);
+    final allStories = workspace.storiesForProject(project.id);
+    final filteredStories = filteredItems.where((i) => i.isStory).toList();
+
     final allProjectSprints = workspace.sprintsForProject(
       project.id,
       includeClosed: true,
@@ -50,7 +53,7 @@ class BacklogTab extends ConsumerWidget {
     final closedSprints = allProjectSprints
         .where((s) => s.state == SprintState.closed)
         .toList();
-    final backlogItems = filteredItems
+    final backlogItems = filteredStories
         .where((i) => i.sprintId == null)
         .toList();
     final backlogPts = backlogItems.fold<int>(0, (sum, i) => sum + i.points);
@@ -69,7 +72,6 @@ class BacklogTab extends ConsumerWidget {
                     ),
                   ),
                   child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
                         'EPICS',
@@ -80,6 +82,31 @@ class BacklogTab extends ConsumerWidget {
                           color: colors.textMuted,
                         ),
                       ),
+                      const Spacer(),
+                      InkWell(
+                        onTap: () => QuickCreateModal.show(
+                          context,
+                          presetProjectId: project.id,
+                          presetType: IssueType.epic,
+                        ),
+                        borderRadius: BorderRadius.circular(
+                          AppSizes.radiusXSmall,
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          child: Text(
+                            '+ Epic',
+                            style: context.typography.monoMicro.copyWith(
+                              color: AppColors.primary,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
                       InkWell(
                         onTap: () => ref
                             .read(filterProvider.notifier)
@@ -126,7 +153,7 @@ class BacklogTab extends ConsumerWidget {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
-                          'All Issues',
+                          'All Stories',
                           style: TextStyle(
                             fontSize: AppSizes.fontXSmall,
                             fontWeight: filter.backlogEpicFilter == null
@@ -138,7 +165,7 @@ class BacklogTab extends ConsumerWidget {
                           ),
                         ),
                         Text(
-                          '${allProjItems.length}',
+                          '${allStories.length}',
                           style: context.typography.monoSmall.copyWith(
                             color: colors.textMuted,
                           ),
@@ -149,15 +176,17 @@ class BacklogTab extends ConsumerWidget {
                 ),
                 const SizedBox(height: 8),
                 ...epics.map((ep) {
-                  final children = allProjItems
+                  final childStories = allStories
                       .where((i) => i.parentId == ep.id)
                       .toList();
-                  final doneChildren = children
-                      .where((c) => c.status == IssueStatus.done)
-                      .length;
-                  final pct = children.isNotEmpty
-                      ? ((doneChildren / children.length) * 100).round()
-                      : (ep.status == IssueStatus.done ? 100 : 0);
+                  final pct = HierarchyUtils.computeSubtreeProgress(
+                    ep.id,
+                    allProjItems,
+                  );
+                  final epicPts = HierarchyUtils.computeEpicPoints(
+                    ep.id,
+                    allProjItems,
+                  );
                   final active = filter.backlogEpicFilter == ep.id;
 
                   return Padding(
@@ -198,6 +227,26 @@ class BacklogTab extends ConsumerWidget {
                                     color: colors.textMuted,
                                   ),
                                 ),
+                                const Spacer(),
+                                Tooltip(
+                                  message: 'Open Epic Details',
+                                  child: InkWell(
+                                    onTap: () => ref
+                                        .read(navigationProvider.notifier)
+                                        .openIssueDrawer(ep.id),
+                                    borderRadius: BorderRadius.circular(
+                                      AppSizes.radiusXSmall,
+                                    ),
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(2),
+                                      child: Icon(
+                                        Icons.open_in_new_rounded,
+                                        size: 13,
+                                        color: colors.textMuted,
+                                      ),
+                                    ),
+                                  ),
+                                ),
                               ],
                             ),
                             const SizedBox(height: 4),
@@ -210,7 +259,14 @@ class BacklogTab extends ConsumerWidget {
                                 height: 1.3,
                               ),
                             ),
-                            const SizedBox(height: 8),
+                            const SizedBox(height: 6),
+                            Text(
+                              '${childStories.length} stories · ${epicPts.done}/${epicPts.total} pts',
+                              style: context.typography.monoMicro.copyWith(
+                                color: colors.textMuted,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
                             Row(
                               children: [
                                 Expanded(
@@ -268,8 +324,11 @@ class BacklogTab extends ConsumerWidget {
           _SprintContainer(
             project: project,
             sprint: sprint,
-            items: filteredItems.where((i) => i.sprintId == sprint.id).toList(),
+            items: filteredStories
+                .where((i) => i.sprintId == sprint.id)
+                .toList(),
             projectSprints: openSprints,
+            presetEpicId: filter.backlogEpicFilter,
           ),
           const SizedBox(height: 16),
         ],
@@ -294,7 +353,7 @@ class BacklogTab extends ConsumerWidget {
                     Row(
                       children: [
                         Text(
-                          'Backlog',
+                          'Story Backlog',
                           style: TextStyle(
                             fontSize: AppSizes.fontXSmall,
                             fontWeight: FontWeight.w700,
@@ -303,7 +362,7 @@ class BacklogTab extends ConsumerWidget {
                         ),
                         const SizedBox(width: 8),
                         Text(
-                          '($backlogPts pts · ${backlogItems.length} issues)',
+                          '($backlogPts pts · ${backlogItems.length} stories)',
                           style: context.typography.monoSmall.copyWith(
                             color: colors.textMuted,
                           ),
@@ -336,7 +395,7 @@ class BacklogTab extends ConsumerWidget {
                   padding: const EdgeInsets.all(24),
                   child: Center(
                     child: Text(
-                      'Backlog is clear for this filter.',
+                      'Story backlog is clear for this filter.',
                       style: TextStyle(
                         fontSize: AppSizes.fontXSmall,
                         color: colors.textMuted,
@@ -365,10 +424,11 @@ class BacklogTab extends ConsumerWidget {
                     context,
                     presetProjectId: project.id,
                     presetType: IssueType.story,
+                    presetParentId: filter.backlogEpicFilter,
                     presetSprintId: 'BACKLOG',
                   ),
                   child: Text(
-                    '+ Create issue in Backlog',
+                    '+ Create story in Backlog',
                     style: TextStyle(
                       fontSize: AppSizes.fontXSmall,
                       fontWeight: FontWeight.w500,
@@ -401,7 +461,7 @@ class BacklogTab extends ConsumerWidget {
                   Builder(
                     builder: (context) {
                       final sp = closedSprints[idx];
-                      final spDoneCount = allProjItems
+                      final spDoneCount = allStories
                           .where(
                             (i) =>
                                 i.sprintId == sp.id &&
@@ -529,12 +589,14 @@ class _SprintContainer extends ConsumerWidget {
   final Sprint sprint;
   final List<WorkItem> items;
   final List<Sprint> projectSprints;
+  final String? presetEpicId;
 
   const _SprintContainer({
     required this.project,
     required this.sprint,
     required this.items,
     required this.projectSprints,
+    this.presetEpicId,
   });
 
   @override
@@ -618,7 +680,7 @@ class _SprintContainer extends ConsumerWidget {
                   spacing: 10,
                   children: [
                     Text(
-                      '$donePts/$totalPts pts (${items.length} issues)',
+                      '$donePts/$totalPts pts (${items.length} stories)',
                       style: context.typography.monoSmall.copyWith(
                         color: colors.textSecondary,
                       ),
@@ -651,7 +713,7 @@ class _SprintContainer extends ConsumerWidget {
                           ref
                               .read(navigationProvider.notifier)
                               .showToast(
-                                'Completed ${sprint.name} — unfinished items moved to Backlog',
+                                'Completed ${sprint.name} — unfinished stories moved to Backlog',
                                 undoable: true,
                               );
                         },
@@ -671,7 +733,7 @@ class _SprintContainer extends ConsumerWidget {
               padding: const EdgeInsets.all(20),
               child: Center(
                 child: Text(
-                  'No issues assigned to ${sprint.name} matching current filters.',
+                  'No stories assigned to ${sprint.name} matching current filters.',
                   style: TextStyle(
                     fontSize: AppSizes.fontXSmall,
                     color: colors.textMuted,
@@ -697,10 +759,11 @@ class _SprintContainer extends ConsumerWidget {
                 context,
                 presetProjectId: project.id,
                 presetType: IssueType.story,
+                presetParentId: presetEpicId,
                 presetSprintId: sprint.id,
               ),
               child: Text(
-                '+ Create issue in ${sprint.name}',
+                '+ Create story in ${sprint.name}',
                 style: TextStyle(
                   fontSize: AppSizes.fontXSmall,
                   fontWeight: FontWeight.w500,
@@ -772,10 +835,13 @@ class _BacklogIssueRowState extends ConsumerState<_BacklogIssueRow> {
   @override
   Widget build(BuildContext context) {
     final colors = context.thittamColors;
+    final errorScheme = Theme.of(context).colorScheme;
     final workspace = ref.watch(workspaceProvider);
     final parent = widget.item.parentId != null
         ? workspace.itemById(widget.item.parentId!)
         : null;
+    final isBlocked = workspace.isItemBlocked(widget.item);
+    final hasAc = widget.item.acceptanceCriteria.isNotEmpty;
 
     return InkWell(
       onTap: () =>
@@ -831,9 +897,67 @@ class _BacklogIssueRowState extends ConsumerState<_BacklogIssueRow> {
                       ),
                     ),
             ),
+            if (isBlocked) ...[
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: errorScheme.errorContainer,
+                  borderRadius: BorderRadius.circular(AppSizes.radiusXSmall),
+                ),
+                child: Text(
+                  'BLOCKED',
+                  style: context.typography.monoMicro.copyWith(
+                    color: errorScheme.error,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+            if (hasAc && Responsive.isDesktop(context)) ...[
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: colors.elevated,
+                  borderRadius: BorderRadius.circular(AppSizes.radiusXSmall),
+                  border: Border.all(color: colors.uniformBorder),
+                ),
+                child: Text(
+                  'AC ${widget.item.completedCriteriaCount}/${widget.item.acceptanceCriteria.length}',
+                  style: context.typography.monoMicro.copyWith(
+                    color: colors.textSecondary,
+                  ),
+                ),
+              ),
+            ],
             if (parent != null && Responsive.isDesktop(context)) ...[
               const SizedBox(width: 8),
-              TierBadge(type: parent.type),
+              Container(
+                constraints: const BoxConstraints(maxWidth: 140),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: colors.elevated,
+                  borderRadius: BorderRadius.circular(AppSizes.radiusXSmall),
+                  border: Border.all(color: colors.uniformBorder),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const IssueTypeIcon(type: IssueType.epic, size: 10),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        parent.id,
+                        overflow: TextOverflow.ellipsis,
+                        style: context.typography.monoMicro.copyWith(
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ],
             const SizedBox(width: 10),
             Wrap(

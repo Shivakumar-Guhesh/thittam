@@ -39,30 +39,6 @@ class TierBadge extends StatelessWidget {
                 AppColors.tierStoryFgLight,
                 AppColors.tierStoryBorderLight,
               ),
-      IssueType.task =>
-        isDark
-            ? (
-                AppColors.tierTaskBgDark,
-                AppColors.tierTaskFgDark,
-                AppColors.tierTaskBorderDark,
-              )
-            : (
-                AppColors.tierTaskBgLight,
-                AppColors.tierTaskFgLight,
-                AppColors.tierTaskBorderLight,
-              ),
-      IssueType.subTask =>
-        isDark
-            ? (
-                AppColors.tierSubtaskBgDark,
-                AppColors.tierSubtaskFgDark,
-                AppColors.tierSubtaskBorderDark,
-              )
-            : (
-                AppColors.tierSubtaskBgLight,
-                AppColors.tierSubtaskFgLight,
-                AppColors.tierSubtaskBorderLight,
-              ),
     };
 
     return Container(

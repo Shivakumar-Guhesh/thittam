@@ -24,15 +24,13 @@ class KpiCardsRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.thittamColors;
     final openEpicsCount = filteredItems
-        .where((i) => i.type == IssueType.epic && i.status != IssueStatus.done)
+        .where((i) => i.isEpic && i.status != IssueStatus.done)
         .length;
-    final inProgressCount = filteredItems
+    final stories = filteredItems.where((i) => i.isStory).toList();
+    final inProgressCount = stories
         .where((i) => i.status == IssueStatus.inProgress)
         .length;
-    final totalPoints = filteredItems.fold<int>(
-      0,
-      (sum, item) => sum + item.points,
-    );
+    final totalPoints = stories.fold<int>(0, (sum, item) => sum + item.points);
 
     final cards = [
       _KpiCard(
@@ -84,7 +82,7 @@ class KpiCardsRow extends StatelessWidget {
         ),
       ),
       _KpiCard(
-        title: 'In Progress',
+        title: 'Stories In Progress',
         value: '$inProgressCount',
         icon: Container(
           width: 8,
@@ -95,7 +93,7 @@ class KpiCardsRow extends StatelessWidget {
           ),
         ),
         trailing: Text(
-          'Active issues',
+          'Active work',
           style: TextStyle(
             fontSize: AppSizes.fontXXSmall,
             color: colors.textMuted,
@@ -113,7 +111,7 @@ class KpiCardsRow extends StatelessWidget {
           ),
         ),
         trailing: Text(
-          'Effort estimate',
+          'Story effort',
           style: TextStyle(
             fontSize: AppSizes.fontXXSmall,
             color: colors.textMuted,

@@ -150,7 +150,7 @@ class SideBar extends ConsumerWidget {
                   QuickCreateModal.show(context);
                 },
                 icon: const Icon(Icons.add, size: 15),
-                label: const Text('Quick Task / Project'),
+                label: const Text('Quick Story / Project'),
               ),
             ),
           ),
@@ -300,6 +300,7 @@ class SideBar extends ConsumerWidget {
                                   .where(
                                     (i) =>
                                         i.projectId == proj.id &&
+                                        i.isStory &&
                                         i.status != IssueStatus.done,
                                   )
                                   .length;

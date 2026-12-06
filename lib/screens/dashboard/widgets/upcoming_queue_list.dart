@@ -27,9 +27,12 @@ class UpcomingQueueList extends ConsumerWidget {
     final isMobile = Responsive.isMobile(context);
 
     final focusItems =
-        filteredItems.where((i) => i.status != IssueStatus.done).toList()..sort(
-          (a, b) => (a.dueDate ?? '9999').compareTo(b.dueDate ?? '9999'),
-        );
+        filteredItems
+            .where((i) => i.isStory && i.status != IssueStatus.done)
+            .toList()
+          ..sort(
+            (a, b) => (a.dueDate ?? '9999').compareTo(b.dueDate ?? '9999'),
+          );
     final visibleItems = focusItems.take(7).toList();
 
     return Column(
@@ -39,7 +42,7 @@ class UpcomingQueueList extends ConsumerWidget {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text(
-              'UPCOMING EXECUTION QUEUE',
+              'UPCOMING STORY EXECUTION QUEUE',
               style: TextStyle(
                 fontSize: AppSizes.fontXSmall,
                 fontWeight: FontWeight.w600,
@@ -63,7 +66,7 @@ class UpcomingQueueList extends ConsumerWidget {
                   padding: const EdgeInsets.all(32),
                   child: Center(
                     child: Text(
-                      'No matching open issues found.',
+                      'No matching open stories found.',
                       style: TextStyle(
                         fontSize: AppSizes.fontXSmall,
                         color: colors.textMuted,
@@ -76,6 +79,7 @@ class UpcomingQueueList extends ConsumerWidget {
                     for (var idx = 0; idx < visibleItems.length; idx++) ...[
                       _QueueRow(
                         item: visibleItems[idx],
+                        isBlocked: workspace.isItemBlocked(visibleItems[idx]),
                         parentLabel: HierarchyUtils.getParentChainLabel(
                           visibleItems[idx],
                           workspace.items,
@@ -107,6 +111,7 @@ class UpcomingQueueList extends ConsumerWidget {
 
 class _QueueRow extends StatelessWidget {
   final WorkItem item;
+  final bool isBlocked;
   final String? parentLabel;
   final String projectName;
   final Color projectColor;
@@ -116,6 +121,7 @@ class _QueueRow extends StatelessWidget {
 
   const _QueueRow({
     required this.item,
+    required this.isBlocked,
     required this.parentLabel,
     required this.projectName,
     required this.projectColor,
@@ -181,6 +187,46 @@ class _QueueRow extends StatelessWidget {
               runSpacing: 4,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
+                if (isBlocked)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.errorContainer,
+                      borderRadius: BorderRadius.circular(
+                        AppSizes.radiusXSmall,
+                      ),
+                    ),
+                    child: Text(
+                      'BLOCKED',
+                      style: context.typography.monoMicro.copyWith(
+                        color: Theme.of(context).colorScheme.error,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                if (item.acceptanceCriteria.isNotEmpty)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colors.elevated,
+                      borderRadius: BorderRadius.circular(
+                        AppSizes.radiusXSmall,
+                      ),
+                      border: Border.all(color: colors.uniformBorder),
+                    ),
+                    child: Text(
+                      'AC ${item.completedCriteriaCount}/${item.acceptanceCriteria.length}',
+                      style: context.typography.monoMicro.copyWith(
+                        color: colors.textSecondary,
+                      ),
+                    ),
+                  ),
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 6,

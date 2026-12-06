@@ -74,6 +74,13 @@ class ProjectFilterBar extends ConsumerWidget {
                       ref.read(filterProvider.notifier).setFilterType(type),
                 ),
               ),
+              const SizedBox(width: 6),
+              _TypeChip(
+                label: 'BLOCKED',
+                active: filter.onlyBlocked,
+                onTap: () =>
+                    ref.read(filterProvider.notifier).toggleOnlyBlocked(),
+              ),
             ],
           ),
           Wrap(

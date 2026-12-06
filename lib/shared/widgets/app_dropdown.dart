@@ -1,7 +1,8 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../theme/app_animations.dart';
-import '../../theme/app_colors.dart';
 import '../../theme/app_sizes.dart';
 import '../../theme/app_theme.dart';
 
@@ -52,66 +53,78 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
   }
 
   Future<void> _openMenu() async {
-    final renderBox = context.findRenderObject() as RenderBox?;
-    if (renderBox == null) return;
+    if (widget.options.isEmpty) return;
+    final colors = context.thittamColors;
+    final RenderBox button = context.findRenderObject() as RenderBox;
+    final RenderBox overlay =
+        Overlay.of(context).context.findRenderObject() as RenderBox;
 
-    final overlay =
-        Overlay.of(context).context.findRenderObject() as RenderBox?;
-    if (overlay == null) return;
-
-    final topLeft = renderBox.localToGlobal(Offset.zero, ancestor: overlay);
-    final bottomRight = renderBox.localToGlobal(
-      renderBox.size.bottomRight(Offset.zero),
-      ancestor: overlay,
+    final RelativeRect position = RelativeRect.fromRect(
+      Rect.fromPoints(
+        button.localToGlobal(
+          Offset(0, button.size.height + 4),
+          ancestor: overlay,
+        ),
+        button.localToGlobal(
+          button.size.bottomRight(const Offset(0, 4)),
+          ancestor: overlay,
+        ),
+      ),
+      Offset.zero & overlay.size,
     );
 
-    final colors = context.thittamColors;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final checkColor = isDark ? AppColors.primary : colors.textPrimary;
+    final double minWidth = button.size.width;
+    final double maxWidth = math.max(minWidth, 340.0);
 
-    final selected = await showMenu<T>(
+    final pickedIndex = await showMenu<int>(
       context: context,
+      position: position,
       color: colors.surface,
       elevation: AppSizes.elevationMedium,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppSizes.radiusMedium),
         side: BorderSide(color: colors.uniformBorder),
       ),
-      position: RelativeRect.fromRect(
-        Rect.fromPoints(topLeft, bottomRight),
-        Offset.zero & overlay.size,
-      ),
       constraints: BoxConstraints(
-        minWidth: renderBox.size.width,
-        maxWidth: 340,
+        minWidth: minWidth,
+        maxWidth: maxWidth,
+        maxHeight: 360.0,
       ),
       items: [
-        for (final opt in widget.options)
-          PopupMenuItem<T>(
-            value: opt.value,
+        for (var i = 0; i < widget.options.length; i++)
+          PopupMenuItem<int>(
+            value: i,
             height: 36,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Row(
               children: [
-                if (opt.leading != null) ...[
-                  opt.leading!,
+                if (widget.options[i].leading != null) ...[
+                  widget.options[i].leading!,
                   const SizedBox(width: 8),
                 ],
                 Expanded(
                   child: Text(
-                    opt.label,
+                    widget.options[i].label,
+                    maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: AppSizes.fontXSmall,
-                      fontWeight: opt.value == widget.value
+                      fontWeight: widget.options[i].value == widget.value
                           ? FontWeight.w600
                           : FontWeight.w400,
-                      color: colors.textPrimary,
+                      color: widget.options[i].value == widget.value
+                          ? colors.textPrimary
+                          : colors.textSecondary,
                     ),
                   ),
                 ),
-                if (opt.value == widget.value) ...[
+                if (widget.options[i].value == widget.value) ...[
                   const SizedBox(width: 8),
-                  Icon(Icons.check_rounded, size: 15, color: checkColor),
+                  Icon(
+                    Icons.check_rounded,
+                    size: 14,
+                    color: colors.textPrimary,
+                  ),
                 ],
               ],
             ),
@@ -119,8 +132,10 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
       ],
     );
 
-    if (selected != null && selected != widget.value) {
-      widget.onChanged(selected);
+    if (pickedIndex != null &&
+        pickedIndex >= 0 &&
+        pickedIndex < widget.options.length) {
+      widget.onChanged(widget.options[pickedIndex].value);
     }
   }
 
@@ -129,21 +144,40 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
     final colors = context.thittamColors;
     final selected = _selectedOption();
     final height = widget.compact ? 28.0 : AppSizes.inputHeight;
-    final bg = widget.backgroundColor ?? colors.elevated;
+    final horizontalPadding = widget.compact ? 8.0 : 10.0;
+    final radius = widget.compact
+        ? AppSizes.radiusSmall
+        : AppSizes.radiusMedium;
+    final fontSize = widget.compact
+        ? AppSizes.fontXXSmall
+        : AppSizes.fontXSmall;
+
+    final labelWidget = Text(
+      selected?.label ?? '',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style:
+          widget.textStyle ??
+          TextStyle(
+            fontSize: fontSize,
+            fontWeight: FontWeight.w500,
+            color: colors.textPrimary,
+          ),
+    );
 
     return MouseRegion(
+      cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
-      child: InkWell(
+      child: GestureDetector(
         onTap: _openMenu,
-        borderRadius: BorderRadius.circular(AppSizes.radiusMedium),
         child: AnimatedContainer(
           duration: AppAnimations.durationFast,
           height: height,
-          padding: EdgeInsets.symmetric(horizontal: widget.compact ? 8 : 10),
+          padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
           decoration: BoxDecoration(
-            color: bg,
-            borderRadius: BorderRadius.circular(AppSizes.radiusMedium),
+            color: widget.backgroundColor ?? colors.elevated,
+            borderRadius: BorderRadius.circular(radius),
             border: Border.all(
               color: _hovered
                   ? colors.uniformBorderHover
@@ -158,35 +192,9 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
                 const SizedBox(width: 6),
               ],
               if (widget.expanded)
-                Expanded(
-                  child: Text(
-                    selected?.label ?? '',
-                    overflow: TextOverflow.ellipsis,
-                    style:
-                        widget.textStyle ??
-                        TextStyle(
-                          fontSize: widget.compact
-                              ? AppSizes.fontXXSmall
-                              : AppSizes.fontXSmall,
-                          color: colors.textPrimary,
-                        ),
-                  ),
-                )
+                Expanded(child: labelWidget)
               else
-                Flexible(
-                  child: Text(
-                    selected?.label ?? '',
-                    overflow: TextOverflow.ellipsis,
-                    style:
-                        widget.textStyle ??
-                        TextStyle(
-                          fontSize: widget.compact
-                              ? AppSizes.fontXXSmall
-                              : AppSizes.fontXSmall,
-                          color: colors.textPrimary,
-                        ),
-                  ),
-                ),
+                Flexible(child: labelWidget),
               const SizedBox(width: 6),
               Icon(
                 Icons.keyboard_arrow_down_rounded,

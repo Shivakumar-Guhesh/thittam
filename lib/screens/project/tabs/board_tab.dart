@@ -44,9 +44,11 @@ class BoardTab extends ConsumerWidget {
       }
     }
 
+    // All execution on the Kanban board happens strictly at the Story level.
+    final storyItems = filteredItems.where((i) => i.isStory).toList();
     final boardItems = activeSprint != null
-        ? filteredItems.where((i) => i.sprintId == activeSprint!.id).toList()
-        : filteredItems;
+        ? storyItems.where((i) => i.sprintId == activeSprint!.id).toList()
+        : storyItems;
 
     final sprintBanner = activeSprint != null
         ? Container(
@@ -121,7 +123,7 @@ class BoardTab extends ConsumerWidget {
                         ref
                             .read(navigationProvider.notifier)
                             .showToast(
-                              'Completed ${activeSprint.name} — unfinished items moved to Backlog',
+                              'Completed ${activeSprint.name} — unfinished stories moved to Backlog',
                               undoable: true,
                             );
                       },
@@ -151,7 +153,7 @@ class BoardTab extends ConsumerWidget {
               runSpacing: 8,
               children: [
                 Text(
-                  'Showing all project issues (no active sprint running)',
+                  'Showing all project stories (no active sprint running)',
                   style: TextStyle(
                     fontSize: AppSizes.fontXXSmall,
                     color: colors.textSecondary,
@@ -172,23 +174,21 @@ class BoardTab extends ConsumerWidget {
           );
 
     if (filter.boardGroupBy == BoardGroupBy.epic) {
-      final epics = workspace
-          .itemsForProject(project.id)
-          .where((i) => i.type == IssueType.epic)
-          .toList();
+      final epics = workspace.epicsForProject(project.id);
+      final epicIds = epics.map((e) => e.id).toSet();
 
       final groups = [
         for (final ep in epics)
           (
+            epic: ep as WorkItem?,
             title: '${ep.id} — ${ep.title}',
-            items: boardItems
-                .where((i) => i.parentId == ep.id || i.id == ep.id)
-                .toList(),
+            items: boardItems.where((i) => i.parentId == ep.id).toList(),
           ),
         (
-          title: 'Other Issues (No Direct Epic)',
+          epic: null,
+          title: 'Standalone Stories (No Epic)',
           items: boardItems
-              .where((i) => i.parentId == null && i.type != IssueType.epic)
+              .where((i) => i.parentId == null || !epicIds.contains(i.parentId))
               .toList(),
         ),
       ].where((g) => g.items.isNotEmpty).toList();
@@ -197,72 +197,98 @@ class BoardTab extends ConsumerWidget {
         padding: const EdgeInsets.only(bottom: 20),
         children: [
           sprintBanner,
-          for (final group in groups) ...[
+          if (groups.isEmpty)
             UniformCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: colors.elevated.withValues(alpha: 0.7),
-                      border: Border(
-                        bottom: BorderSide(color: colors.uniformBorder),
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        const IssueTypeIcon(type: IssueType.epic, size: 14),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            group.title,
-                            style: TextStyle(
-                              fontSize: AppSizes.fontXSmall,
-                              fontWeight: FontWeight.w700,
-                              color: colors.textPrimary,
-                            ),
-                          ),
-                        ),
-                        Text(
-                          '${group.items.length} issues',
-                          style: context.typography.monoSmall.copyWith(
-                            color: colors.textMuted,
-                          ),
-                        ),
-                      ],
-                    ),
+              padding: const EdgeInsets.all(28),
+              child: Center(
+                child: Text(
+                  'No stories match the current board filters.',
+                  style: TextStyle(
+                    fontSize: AppSizes.fontXSmall,
+                    color: colors.textMuted,
                   ),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: IntrinsicHeight(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          for (var i = 0; i < IssueStatus.values.length; i++)
-                            _SwimlaneColumnCell(
-                              status: IssueStatus.values[i],
-                              items: group.items
-                                  .where(
-                                    (x) => x.status == IssueStatus.values[i],
-                                  )
-                                  .toList(),
-                              compact: compact,
-                              showRightBorder:
-                                  i < IssueStatus.values.length - 1,
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
+                ),
               ),
-            ),
-            const SizedBox(height: 12),
-          ],
+            )
+          else
+            for (final group in groups) ...[
+              UniformCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    InkWell(
+                      onTap: group.epic != null
+                          ? () => ref
+                                .read(navigationProvider.notifier)
+                                .openIssueDrawer(group.epic!.id)
+                          : null,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colors.elevated.withValues(alpha: 0.7),
+                          border: Border(
+                            bottom: BorderSide(color: colors.uniformBorder),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            IssueTypeIcon(
+                              type: group.epic != null
+                                  ? IssueType.epic
+                                  : IssueType.story,
+                              size: 14,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                group.title,
+                                style: TextStyle(
+                                  fontSize: AppSizes.fontXSmall,
+                                  fontWeight: FontWeight.w700,
+                                  color: colors.textPrimary,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              '${group.items.length} stories · ${group.items.fold<int>(0, (s, i) => s + i.points)} pts',
+                              style: context.typography.monoSmall.copyWith(
+                                color: colors.textMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (var i = 0; i < IssueStatus.values.length; i++)
+                              _SwimlaneColumnCell(
+                                status: IssueStatus.values[i],
+                                items: group.items
+                                    .where(
+                                      (x) => x.status == IssueStatus.values[i],
+                                    )
+                                    .toList(),
+                                compact: compact,
+                                showRightBorder:
+                                    i < IssueStatus.values.length - 1,
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
         ],
       );
     }
@@ -417,7 +443,7 @@ class _KanbanColumn extends ConsumerWidget {
                                 border: Border.all(color: colors.uniformBorder),
                               ),
                               child: Text(
-                                'Drop issues here',
+                                'Drop stories here',
                                 style: TextStyle(
                                   fontSize: AppSizes.fontXXSmall,
                                   color: colors.textMuted,
@@ -536,10 +562,12 @@ class _KanbanCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.thittamColors;
+    final errorScheme = Theme.of(context).colorScheme;
     final workspace = ref.watch(workspaceProvider);
     final parent = item.parentId != null
         ? workspace.itemById(item.parentId!)
         : null;
+    final isBlocked = workspace.isItemBlocked(item);
     final tierColor = IssueTypeIcon.accentColorFor(item.type);
     final statusIdx = IssueStatus.values.indexOf(item.status);
 
@@ -566,20 +594,38 @@ class _KanbanCard extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Row(
-                      children: [
-                        IssueTypeIcon(type: item.type, size: 14),
-                        const SizedBox(width: 6),
-                        Text(
-                          item.id,
-                          style: context.typography.monoSmall.copyWith(
-                            color: colors.textMuted,
+                    IssueTypeIcon(type: item.type, size: 14),
+                    const SizedBox(width: 6),
+                    Text(
+                      item.id,
+                      style: context.typography.monoSmall.copyWith(
+                        color: colors.textMuted,
+                      ),
+                    ),
+                    const Spacer(),
+                    if (isBlocked) ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 1,
+                        ),
+                        decoration: BoxDecoration(
+                          color: errorScheme.errorContainer,
+                          borderRadius: BorderRadius.circular(
+                            AppSizes.radiusXSmall,
                           ),
                         ),
-                      ],
-                    ),
+                        child: Text(
+                          'BLOCKED',
+                          style: context.typography.monoMicro.copyWith(
+                            color: errorScheme.error,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                    ],
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 6,
@@ -611,6 +657,26 @@ class _KanbanCard extends ConsumerWidget {
                     height: 1.35,
                   ),
                 ),
+                if (item.acceptanceCriteria.isNotEmpty ||
+                    item.dueDate != null ||
+                    item.dependsOn.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      if (item.acceptanceCriteria.isNotEmpty)
+                        _CardMetaChip(
+                          text:
+                              'AC ${item.completedCriteriaCount}/${item.acceptanceCriteria.length}',
+                        ),
+                      if (item.dueDate != null)
+                        _CardMetaChip(text: 'Due ${item.dueDate}'),
+                      if (item.dependsOn.isNotEmpty && !isBlocked)
+                        _CardMetaChip(text: '${item.dependsOn.length} deps'),
+                    ],
+                  ),
+                ],
                 if (parent != null) ...[
                   const SizedBox(height: 8),
                   Container(
@@ -711,6 +777,31 @@ class _KanbanCard extends ConsumerWidget {
       ),
       childWhenDragging: Opacity(opacity: 0.35, child: cardWidget),
       child: cardWidget,
+    );
+  }
+}
+
+class _CardMetaChip extends StatelessWidget {
+  final String text;
+
+  const _CardMetaChip({required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.thittamColors;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: colors.elevated,
+        borderRadius: BorderRadius.circular(AppSizes.radiusXSmall),
+        border: Border.all(color: colors.uniformBorder),
+      ),
+      child: Text(
+        text,
+        style: context.typography.monoMicro.copyWith(
+          color: colors.textSecondary,
+        ),
+      ),
     );
   }
 }

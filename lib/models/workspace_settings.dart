@@ -19,12 +19,7 @@ class WorkspaceSettings {
       storagePath: storagePath,
       defaultPrefix: WorkspaceConstants.defaultProjectPrefix,
       compactDensity: false,
-      enabledTiers: const {
-        IssueType.epic: true,
-        IssueType.story: true,
-        IssueType.task: true,
-        IssueType.subTask: true,
-      },
+      enabledTiers: const {IssueType.epic: true, IssueType.story: true},
     );
   }
 

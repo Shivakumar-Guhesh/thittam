@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import '../constants/workspace_constants.dart';
+import '../models/enums.dart';
 import '../models/project.dart';
 import '../models/sprint.dart';
 import '../models/work_item.dart';
@@ -17,6 +18,43 @@ class ProjectBundle {
     required this.items,
   });
 
+  /// Normalizes legacy 4-tier hierarchies (Task / Sub-Task) into Project -> Epic -> Story.
+  static List<WorkItem> _normalizeHierarchy(List<WorkItem> parsed) {
+    final byId = {for (final item in parsed) item.id: item};
+    return parsed.map((item) {
+      if (item.type == IssueType.epic) {
+        return item.copyWith(
+          clearSprintId: true,
+          clearParentId: true,
+          points: 0,
+        );
+      }
+
+      if (item.parentId == null) return item;
+
+      String? currentParentId = item.parentId;
+      final visited = <String>{item.id};
+      String? epicAncestorId;
+      while (currentParentId != null && visited.add(currentParentId)) {
+        final parent = byId[currentParentId];
+        if (parent == null) break;
+        if (parent.type == IssueType.epic) {
+          epicAncestorId = parent.id;
+          break;
+        }
+        currentParentId = parent.parentId;
+      }
+
+      if (epicAncestorId != item.parentId) {
+        return item.copyWith(
+          parentId: epicAncestorId,
+          clearParentId: epicAncestorId == null,
+        );
+      }
+      return item;
+    }).toList();
+  }
+
   factory ProjectBundle.fromJson(Map<String, dynamic> json) {
     final project = Project.fromJson(
       json['project'] as Map<String, dynamic>? ?? {},
@@ -24,16 +62,18 @@ class ProjectBundle {
     final rawSprints = json['sprints'] as List<dynamic>? ?? const [];
     final rawItems = json['items'] as List<dynamic>? ?? const [];
 
+    final parsedItems = rawItems
+        .whereType<Map<String, dynamic>>()
+        .map(WorkItem.fromJson)
+        .toList();
+
     return ProjectBundle(
       project: project,
       sprints: rawSprints
           .whereType<Map<String, dynamic>>()
           .map(Sprint.fromJson)
           .toList(),
-      items: rawItems
-          .whereType<Map<String, dynamic>>()
-          .map(WorkItem.fromJson)
-          .toList(),
+      items: _normalizeHierarchy(parsedItems),
     );
   }
 
