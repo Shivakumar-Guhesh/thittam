@@ -148,7 +148,7 @@ class _IssueDetailDrawerState extends ConsumerState<IssueDetailDrawer> {
           type: IssueType.story,
           parentId: epic.id,
           title: title,
-          status: IssueStatus.todo,
+          status: IssueStatus.backlog,
           priority: IssuePriority.medium,
           points: 1,
           dueDate: epic.dueDate ?? todayIso,
@@ -614,6 +614,11 @@ class _IssueDetailDrawerState extends ConsumerState<IssueDetailDrawer> {
                               value: item.dueDate,
                               placeholder: 'Pick due date',
                               onTap: () => _pickDate(item, isStart: false),
+                              onClear: item.dueDate != null
+                                  ? () => _saveItem(
+                                      item.copyWith(clearDueDate: true),
+                                    )
+                                  : null,
                             ),
                           ],
                         ),

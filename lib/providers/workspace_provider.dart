@@ -291,10 +291,26 @@ class WorkspaceNotifier extends Notifier<WorkspaceState> {
     state = _fromBundles(bundles);
   }
 
+  static String? _normalizeOptionalText(String? raw) {
+    final trimmed = raw?.trim();
+    return (trimmed != null && trimmed.isNotEmpty) ? trimmed : null;
+  }
+
+  static List<String> _normalizeStringList(List<String> raw) {
+    return raw.map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+  }
+
   Project createProject({
     required String name,
     required String milestone,
     required String description,
+    String? problemStatement,
+    String? scope,
+    List<String> techStack = const [],
+    String? targetAudience,
+    String? architectureNotes,
+    String? repositoryUrl,
+    List<String> references = const [],
   }) {
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final timestamp = CalendarUtils.nowIsoTimestamp();
@@ -306,6 +322,13 @@ class WorkspaceNotifier extends Notifier<WorkspaceState> {
           ? description.trim()
           : 'Local single-user project workspace.',
       milestone: milestone.trim().isNotEmpty ? milestone.trim() : 'v1.0',
+      problemStatement: _normalizeOptionalText(problemStatement),
+      scope: _normalizeOptionalText(scope),
+      techStack: _normalizeStringList(techStack),
+      targetAudience: _normalizeOptionalText(targetAudience),
+      architectureNotes: _normalizeOptionalText(architectureNotes),
+      repositoryUrl: _normalizeOptionalText(repositoryUrl),
+      references: _normalizeStringList(references),
       createdAt: timestamp,
       updatedAt: timestamp,
     );
@@ -320,6 +343,74 @@ class WorkspaceNotifier extends Notifier<WorkspaceState> {
       persistProjectIds: [project.id],
     );
     return project;
+  }
+
+  bool updateProject(Project updated) {
+    final existing = state.projectById(updated.id);
+    if (existing == null || existing.id != updated.id) return false;
+
+    final nextName = updated.name.trim().isNotEmpty
+        ? updated.name.trim()
+        : existing.name;
+    final nextMilestone = updated.milestone.trim().isNotEmpty
+        ? updated.milestone.trim()
+        : existing.milestone;
+    final nextDescription = updated.description.trim();
+    final nextProblem = _normalizeOptionalText(updated.problemStatement);
+    final nextScope = _normalizeOptionalText(updated.scope);
+    final nextTechStack = _normalizeStringList(updated.techStack);
+    final nextAudience = _normalizeOptionalText(updated.targetAudience);
+    final nextArchNotes = _normalizeOptionalText(updated.architectureNotes);
+    final nextRepoUrl = _normalizeOptionalText(updated.repositoryUrl);
+    final nextRefs = _normalizeStringList(updated.references);
+
+    if (existing.name == nextName &&
+        existing.milestone == nextMilestone &&
+        existing.description == nextDescription &&
+        existing.problemStatement == nextProblem &&
+        existing.scope == nextScope &&
+        _listsEqual(existing.techStack, nextTechStack) &&
+        existing.targetAudience == nextAudience &&
+        existing.architectureNotes == nextArchNotes &&
+        existing.repositoryUrl == nextRepoUrl &&
+        _listsEqual(existing.references, nextRefs)) {
+      return false;
+    }
+
+    final timestamp = CalendarUtils.nowIsoTimestamp();
+    final normalized = existing.copyWith(
+      name: nextName,
+      milestone: nextMilestone,
+      description: nextDescription,
+      problemStatement: nextProblem,
+      clearProblemStatement: nextProblem == null,
+      scope: nextScope,
+      clearScope: nextScope == null,
+      techStack: nextTechStack,
+      targetAudience: nextAudience,
+      clearTargetAudience: nextAudience == null,
+      architectureNotes: nextArchNotes,
+      clearArchitectureNotes: nextArchNotes == null,
+      repositoryUrl: nextRepoUrl,
+      clearRepositoryUrl: nextRepoUrl == null,
+      references: nextRefs,
+      updatedAt: timestamp,
+    );
+
+    final updatedProjects = state.projects
+        .map((p) => p.id == normalized.id ? normalized : p)
+        .toList();
+
+    _commitMutation(
+      actionLabel: 'Update ${normalized.name}',
+      nextDataState: WorkspaceState(
+        projects: updatedProjects,
+        sprints: state.sprints,
+        items: state.items,
+      ),
+      persistProjectIds: [normalized.id],
+    );
+    return true;
   }
 
   void closeProject(String projectId) {
@@ -551,7 +642,7 @@ class WorkspaceNotifier extends Notifier<WorkspaceState> {
     required String title,
     String description = '',
     String technicalNotes = '',
-    IssueStatus status = IssueStatus.todo,
+    IssueStatus status = IssueStatus.backlog,
     IssuePriority priority = IssuePriority.medium,
     int points = 3,
     String? startDate,

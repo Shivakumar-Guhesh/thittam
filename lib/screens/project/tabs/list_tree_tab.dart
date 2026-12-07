@@ -69,7 +69,7 @@ class _ListTreeTabState extends ConsumerState<ListTreeTab> {
           type: IssueType.story,
           parentId: epic.id,
           title: title,
-          status: IssueStatus.todo,
+          status: IssueStatus.backlog,
           priority: IssuePriority.medium,
           points: 1,
           dueDate: epic.dueDate ?? todayIso,

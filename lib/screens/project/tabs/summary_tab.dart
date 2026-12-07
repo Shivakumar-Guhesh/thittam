@@ -6,11 +6,12 @@ import '../../../models/project.dart';
 import '../../../providers/navigation_provider.dart';
 import '../../../providers/workspace_provider.dart';
 import '../../../shared/responsive.dart';
+import '../../../shared/utils/hierarchy_utils.dart';
 import '../../../shared/widgets/issue_type_icon.dart';
 import '../../../shared/widgets/priority_badge.dart';
 import '../../../shared/widgets/status_pill.dart';
-import '../../../shared/widgets/tier_badge.dart';
 import '../../../shared/widgets/uniform_card.dart';
+import '../../../theme/app_colors.dart';
 import '../../../theme/app_sizes.dart';
 import '../../../theme/app_theme.dart';
 import '../../../theme/app_typography.dart';
@@ -43,32 +44,39 @@ class SummaryTab extends ConsumerWidget {
     final colors = context.thittamColors;
     final workspace = ref.watch(workspaceProvider);
     final pItems = workspace.itemsForProject(project.id);
-    final stories = pItems.where((i) => i.isStory).toList();
+    final epics = workspace.epicsForProject(project.id);
+    final stories = workspace.storiesForProject(project.id);
     final totalStories = stories.length;
+
     final doneStories = stories
         .where((i) => i.status == IssueStatus.done)
         .toList();
     final inProgStories = stories
         .where((i) => i.status == IssueStatus.inProgress)
         .toList();
-    final blockedStories = stories
+    final blockedStoriesCount = stories
         .where(
-          (i) => i.status != IssueStatus.done && workspace.isItemBlocked(i),
+          (s) => s.status != IssueStatus.done && workspace.isItemBlocked(s),
         )
-        .toList();
+        .length;
     final totalPts = stories.fold<int>(0, (sum, i) => sum + i.points);
     final donePts = doneStories.fold<int>(0, (sum, i) => sum + i.points);
+    final standaloneStoriesCount = stories
+        .where(
+          (s) => s.parentId == null || !epics.any((e) => e.id == s.parentId),
+        )
+        .length;
 
     final kpiCards = [
       _SummaryKpiCard(
-        label: 'Completed Stories',
+        label: 'Stories Completed',
         value: '${doneStories.length}',
         trailing: 'of $totalStories',
       ),
       _SummaryKpiCard(
-        label: 'Stories In Progress',
+        label: 'In Progress',
         value: '${inProgStories.length}',
-        trailing: 'Active work',
+        trailing: 'Active stories',
         trailingMuted: true,
       ),
       _SummaryKpiCard(
@@ -77,10 +85,12 @@ class SummaryTab extends ConsumerWidget {
         trailing: 'of $totalPts pts',
       ),
       _SummaryKpiCard(
-        label: 'Blocked Stories',
-        value: '${blockedStories.length}',
-        trailing: 'Unresolved deps',
-        trailingMuted: true,
+        label: 'Epics & Blockers',
+        value: '${epics.length}',
+        trailing: blockedStoriesCount > 0
+            ? '$blockedStoriesCount blocked'
+            : 'No blockers',
+        trailingMuted: blockedStoriesCount == 0,
       ),
     ];
 
@@ -233,79 +243,137 @@ class SummaryTab extends ConsumerWidget {
       ),
     );
 
-    final typesCard = UniformCard(
+    final epicsCard = UniformCard(
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'HIERARCHY BREAKDOWN',
-            style: TextStyle(
-              fontSize: AppSizes.fontXSmall,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.6,
-              color: colors.textMuted,
-            ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'EPIC PROGRESS',
+                style: TextStyle(
+                  fontSize: AppSizes.fontXSmall,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.6,
+                  color: colors.textMuted,
+                ),
+              ),
+              if (standaloneStoriesCount > 0)
+                Text(
+                  '$standaloneStoriesCount standalone',
+                  style: context.typography.monoMicro.copyWith(
+                    color: colors.textMuted,
+                  ),
+                ),
+            ],
           ),
-          const SizedBox(height: 8),
-          for (var idx = 0; idx < IssueType.values.length; idx++) ...[
-            Builder(
-              builder: (context) {
-                final t = IssueType.values[idx];
-                final count = pItems.where((i) => i.type == t).length;
-                final totalAll = pItems.length;
-                final pct = totalAll == 0
-                    ? 0
-                    : ((count / totalAll) * 100).round();
-                return Container(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  decoration: BoxDecoration(
-                    border: idx < IssueType.values.length - 1
-                        ? Border(
-                            bottom: BorderSide(color: colors.uniformBorder),
-                          )
-                        : null,
-                  ),
-                  child: Row(
-                    children: [
-                      TierBadge(type: t),
-                      const Spacer(),
-                      if (!Responsive.isMobile(context))
-                        Container(
-                          width: 96,
-                          height: AppSizes.progressBarHeight,
-                          margin: const EdgeInsets.only(right: 12),
-                          decoration: BoxDecoration(
-                            color: colors.elevated,
-                            borderRadius: BorderRadius.circular(
-                              AppSizes.radiusMax,
-                            ),
-                          ),
-                          clipBehavior: Clip.antiAlias,
-                          child: FractionallySizedBox(
-                            alignment: Alignment.centerLeft,
-                            widthFactor: (pct / 100).clamp(0.0, 1.0),
-                            child: Container(
-                              color: IssueTypeIcon.accentColorFor(t),
-                            ),
-                          ),
-                        ),
-                      SizedBox(
-                        width: 28,
-                        child: Text(
-                          '$count',
-                          textAlign: TextAlign.right,
-                          style: context.typography.monoMedium.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
+          const SizedBox(height: 10),
+          if (epics.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              child: Text(
+                'No epics defined yet.',
+                style: TextStyle(
+                  fontSize: AppSizes.fontXSmall,
+                  color: colors.textMuted,
+                ),
+              ),
+            )
+          else
+            for (var idx = 0; idx < epics.length; idx++) ...[
+              Builder(
+                builder: (context) {
+                  final ep = epics[idx];
+                  final pct = HierarchyUtils.computeSubtreeProgress(
+                    ep.id,
+                    pItems,
+                  );
+                  final pts = HierarchyUtils.computeEpicPoints(ep.id, pItems);
+                  final childCount = stories
+                      .where((s) => s.parentId == ep.id)
+                      .length;
+                  return InkWell(
+                    onTap: () => ref
+                        .read(navigationProvider.notifier)
+                        .openIssueDrawer(ep.id),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      decoration: BoxDecoration(
+                        border: idx < epics.length - 1
+                            ? Border(
+                                bottom: BorderSide(color: colors.uniformBorder),
+                              )
+                            : null,
                       ),
-                    ],
-                  ),
-                );
-              },
-            ),
-          ],
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const IssueTypeIcon(
+                                type: IssueType.epic,
+                                size: 13,
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  '${ep.id} · ${ep.title}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: AppSizes.fontXSmall,
+                                    fontWeight: FontWeight.w600,
+                                    color: colors.textPrimary,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                '${pts.done}/${pts.total}p',
+                                style: context.typography.monoMicro.copyWith(
+                                  color: colors.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 5),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Container(
+                                  height: AppSizes.progressBarHeight,
+                                  decoration: BoxDecoration(
+                                    color: colors.elevated,
+                                    borderRadius: BorderRadius.circular(
+                                      AppSizes.radiusMax,
+                                    ),
+                                  ),
+                                  clipBehavior: Clip.antiAlias,
+                                  child: FractionallySizedBox(
+                                    alignment: Alignment.centerLeft,
+                                    widthFactor: (pct / 100).clamp(0.0, 1.0),
+                                    child: Container(color: AppColors.primary),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                '$childCount stories · $pct%',
+                                style: context.typography.monoMicro.copyWith(
+                                  color: colors.textMuted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ],
         ],
       ),
     );
@@ -370,6 +438,8 @@ class SummaryTab extends ConsumerWidget {
       children: [
         lifecycleCard,
         const SizedBox(height: 14),
+        _ProjectBriefCard(project: project),
+        const SizedBox(height: 14),
         if (isDesktop)
           Row(
             children: [
@@ -403,7 +473,7 @@ class SummaryTab extends ConsumerWidget {
             children: [
               Expanded(child: statusCard),
               const SizedBox(width: 16),
-              Expanded(child: typesCard),
+              Expanded(child: epicsCard),
               const SizedBox(width: 16),
               Expanded(child: priorityCard),
             ],
@@ -411,10 +481,499 @@ class SummaryTab extends ConsumerWidget {
         else ...[
           statusCard,
           const SizedBox(height: 16),
-          typesCard,
+          epicsCard,
           const SizedBox(height: 16),
           priorityCard,
         ],
+      ],
+    );
+  }
+}
+
+class _ProjectBriefCard extends ConsumerStatefulWidget {
+  final Project project;
+
+  const _ProjectBriefCard({required this.project});
+
+  @override
+  ConsumerState<_ProjectBriefCard> createState() => _ProjectBriefCardState();
+}
+
+class _ProjectBriefCardState extends ConsumerState<_ProjectBriefCard> {
+  bool _editing = false;
+  late final TextEditingController _nameController;
+  late final TextEditingController _milestoneController;
+  late final TextEditingController _descController;
+  late final TextEditingController _problemController;
+  late final TextEditingController _scopeController;
+  late final TextEditingController _techStackController;
+  late final TextEditingController _audienceController;
+  late final TextEditingController _archController;
+  late final TextEditingController _repoController;
+  late final TextEditingController _refsController;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController();
+    _milestoneController = TextEditingController();
+    _descController = TextEditingController();
+    _problemController = TextEditingController();
+    _scopeController = TextEditingController();
+    _techStackController = TextEditingController();
+    _audienceController = TextEditingController();
+    _archController = TextEditingController();
+    _repoController = TextEditingController();
+    _refsController = TextEditingController();
+    _syncControllers();
+  }
+
+  @override
+  void didUpdateWidget(covariant _ProjectBriefCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.project.id != widget.project.id) {
+      _editing = false;
+      _syncControllers();
+    } else if (!_editing && oldWidget.project != widget.project) {
+      _syncControllers();
+    }
+  }
+
+  void _syncControllers() {
+    final p = widget.project;
+    _nameController.text = p.name;
+    _milestoneController.text = p.milestone;
+    _descController.text = p.description;
+    _problemController.text = p.problemStatement ?? '';
+    _scopeController.text = p.scope ?? '';
+    _techStackController.text = p.techStack.join(', ');
+    _audienceController.text = p.targetAudience ?? '';
+    _archController.text = p.architectureNotes ?? '';
+    _repoController.text = p.repositoryUrl ?? '';
+    _refsController.text = p.references.join(', ');
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _milestoneController.dispose();
+    _descController.dispose();
+    _problemController.dispose();
+    _scopeController.dispose();
+    _techStackController.dispose();
+    _audienceController.dispose();
+    _archController.dispose();
+    _repoController.dispose();
+    _refsController.dispose();
+    super.dispose();
+  }
+
+  List<String> _parseCommaList(String raw) {
+    return raw
+        .split(',')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+  }
+
+  void _save() {
+    final p = widget.project;
+    final nextName = _nameController.text.trim();
+    final updated = p.copyWith(
+      name: nextName.isNotEmpty ? nextName : p.name,
+      milestone: _milestoneController.text.trim().isNotEmpty
+          ? _milestoneController.text.trim()
+          : p.milestone,
+      description: _descController.text.trim(),
+      problemStatement: _problemController.text.trim(),
+      clearProblemStatement: _problemController.text.trim().isEmpty,
+      scope: _scopeController.text.trim(),
+      clearScope: _scopeController.text.trim().isEmpty,
+      techStack: _parseCommaList(_techStackController.text),
+      targetAudience: _audienceController.text.trim(),
+      clearTargetAudience: _audienceController.text.trim().isEmpty,
+      architectureNotes: _archController.text.trim(),
+      clearArchitectureNotes: _archController.text.trim().isEmpty,
+      repositoryUrl: _repoController.text.trim(),
+      clearRepositoryUrl: _repoController.text.trim().isEmpty,
+      references: _parseCommaList(_refsController.text),
+    );
+
+    final changed = ref.read(workspaceProvider.notifier).updateProject(updated);
+    setState(() => _editing = false);
+    if (changed) {
+      ref
+          .read(navigationProvider.notifier)
+          .showToast('Updated ${updated.name}', undoable: true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.thittamColors;
+    final p = widget.project;
+
+    return UniformCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'PROJECT BRIEF & DETAILS',
+                style: TextStyle(
+                  fontSize: AppSizes.fontXSmall,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.6,
+                  color: colors.textMuted,
+                ),
+              ),
+              if (_editing)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    OutlinedButton(
+                      onPressed: () {
+                        _syncControllers();
+                        setState(() => _editing = false);
+                      },
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 30),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                      ),
+                      child: const Text('Cancel'),
+                    ),
+                    const SizedBox(width: 8),
+                    ElevatedButton(
+                      onPressed: _save,
+                      style: ElevatedButton.styleFrom(
+                        minimumSize: const Size(0, 30),
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                      ),
+                      child: const Text('Save Details'),
+                    ),
+                  ],
+                )
+              else
+                OutlinedButton(
+                  onPressed: () {
+                    _syncControllers();
+                    setState(() => _editing = true);
+                  },
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 30),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                  ),
+                  child: Text(
+                    p.hasExtendedDetails ? 'Edit Details' : '+ Add Details',
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (_editing) ...[
+            Row(
+              children: [
+                Expanded(
+                  flex: 2,
+                  child: _BriefEditField(
+                    label: 'PROJECT NAME',
+                    controller: _nameController,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _BriefEditField(
+                    label: 'MILESTONE',
+                    controller: _milestoneController,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            _BriefEditField(
+              label: 'DESCRIPTION',
+              controller: _descController,
+              maxLines: 2,
+            ),
+            const SizedBox(height: 10),
+            _BriefEditField(
+              label: 'PROBLEM STATEMENT (OPTIONAL)',
+              controller: _problemController,
+              maxLines: 3,
+              hint: 'What problem does this project solve and why now?',
+            ),
+            const SizedBox(height: 10),
+            _BriefEditField(
+              label: 'SCOPE & DELIVERABLES (OPTIONAL)',
+              controller: _scopeController,
+              maxLines: 3,
+              hint:
+                  'In-scope features, non-goals, and acceptance boundaries...',
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: _BriefEditField(
+                    label: 'TECH STACK (COMMA-SEPARATED)',
+                    controller: _techStackController,
+                    hint: 'e.g., Flutter, Dart, PostgreSQL',
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _BriefEditField(
+                    label: 'TARGET AUDIENCE (OPTIONAL)',
+                    controller: _audienceController,
+                    hint: 'e.g., Solo developers, ops teams',
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            _BriefEditField(
+              label: 'ARCHITECTURE & TECHNICAL NOTES (OPTIONAL)',
+              controller: _archController,
+              maxLines: 3,
+              hint: 'System design, storage strategy, key constraints...',
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: _BriefEditField(
+                    label: 'REPOSITORY / DOCS URL (OPTIONAL)',
+                    controller: _repoController,
+                    hint: 'https://github.com/org/repo',
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _BriefEditField(
+                    label: 'REFERENCES (COMMA-SEPARATED)',
+                    controller: _refsController,
+                    hint: 'docs/rfc-01.md, Figma spec',
+                  ),
+                ),
+              ],
+            ),
+          ] else ...[
+            if (p.description.isNotEmpty) ...[
+              _BriefSectionTitle('OVERVIEW'),
+              const SizedBox(height: 4),
+              Text(
+                p.description,
+                style: TextStyle(
+                  fontSize: AppSizes.fontXSmall,
+                  color: colors.textPrimary,
+                  height: 1.45,
+                ),
+              ),
+            ],
+            if (p.problemStatement != null) ...[
+              const SizedBox(height: 12),
+              _BriefSectionTitle('PROBLEM STATEMENT'),
+              const SizedBox(height: 4),
+              Text(
+                p.problemStatement!,
+                style: TextStyle(
+                  fontSize: AppSizes.fontXSmall,
+                  color: colors.textPrimary,
+                  height: 1.45,
+                ),
+              ),
+            ],
+            if (p.scope != null) ...[
+              const SizedBox(height: 12),
+              _BriefSectionTitle('SCOPE & DELIVERABLES'),
+              const SizedBox(height: 4),
+              Text(
+                p.scope!,
+                style: TextStyle(
+                  fontSize: AppSizes.fontXSmall,
+                  color: colors.textPrimary,
+                  height: 1.45,
+                ),
+              ),
+            ],
+            if (p.techStack.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              _BriefSectionTitle('TECH STACK'),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: p.techStack
+                    .map(
+                      (tech) => Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colors.elevated,
+                          borderRadius: BorderRadius.circular(
+                            AppSizes.radiusXSmall,
+                          ),
+                          border: Border.all(color: colors.uniformBorder),
+                        ),
+                        child: Text(
+                          tech,
+                          style: context.typography.monoSmall.copyWith(
+                            color: colors.textPrimary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    )
+                    .toList(),
+              ),
+            ],
+            if (p.targetAudience != null) ...[
+              const SizedBox(height: 12),
+              _BriefSectionTitle('TARGET AUDIENCE'),
+              const SizedBox(height: 4),
+              Text(
+                p.targetAudience!,
+                style: TextStyle(
+                  fontSize: AppSizes.fontXSmall,
+                  color: colors.textPrimary,
+                  height: 1.45,
+                ),
+              ),
+            ],
+            if (p.architectureNotes != null) ...[
+              const SizedBox(height: 12),
+              _BriefSectionTitle('ARCHITECTURE NOTES'),
+              const SizedBox(height: 4),
+              Text(
+                p.architectureNotes!,
+                style: TextStyle(
+                  fontSize: AppSizes.fontXSmall,
+                  color: colors.textPrimary,
+                  height: 1.45,
+                ),
+              ),
+            ],
+            if (p.repositoryUrl != null) ...[
+              const SizedBox(height: 12),
+              _BriefSectionTitle('REPOSITORY / PRIMARY LINK'),
+              const SizedBox(height: 4),
+              Text(
+                p.repositoryUrl!,
+                style: context.typography.monoSmall.copyWith(
+                  color: colors.textSecondary,
+                ),
+              ),
+            ],
+            if (p.references.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              _BriefSectionTitle('REFERENCES'),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: p.references
+                    .map(
+                      (refItem) => Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colors.elevated,
+                          borderRadius: BorderRadius.circular(
+                            AppSizes.radiusXSmall,
+                          ),
+                          border: Border.all(color: colors.uniformBorder),
+                        ),
+                        child: Text(
+                          refItem,
+                          style: context.typography.monoMicro.copyWith(
+                            color: colors.textSecondary,
+                          ),
+                        ),
+                      ),
+                    )
+                    .toList(),
+              ),
+            ],
+            if (!p.hasExtendedDetails) ...[
+              const SizedBox(height: 10),
+              Text(
+                'Optional attributes (problem statement, scope, tech stack, architecture notes) are not set for this project.',
+                style: TextStyle(
+                  fontSize: AppSizes.fontXXSmall,
+                  color: colors.textMuted,
+                ),
+              ),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _BriefSectionTitle extends StatelessWidget {
+  final String text;
+  const _BriefSectionTitle(this.text);
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      text,
+      style: TextStyle(
+        fontSize: AppSizes.fontMicro,
+        fontWeight: FontWeight.w600,
+        letterSpacing: 0.6,
+        color: context.thittamColors.textMuted,
+      ),
+    );
+  }
+}
+
+class _BriefEditField extends StatelessWidget {
+  final String label;
+  final TextEditingController controller;
+  final int maxLines;
+  final String? hint;
+
+  const _BriefEditField({
+    required this.label,
+    required this.controller,
+    this.maxLines = 1,
+    this.hint,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.thittamColors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: AppSizes.fontMicro,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 0.6,
+            color: colors.textMuted,
+          ),
+        ),
+        const SizedBox(height: 4),
+        TextField(
+          controller: controller,
+          maxLines: maxLines,
+          style: TextStyle(
+            fontSize: AppSizes.fontXSmall,
+            color: colors.textPrimary,
+          ),
+          decoration: InputDecoration(hintText: hint),
+        ),
       ],
     );
   }

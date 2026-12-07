@@ -104,7 +104,7 @@ class LlmImportSchema {
   static Map<String, dynamic> get jsonSchema => {
     r'$schema': 'https://json-schema.org/draft/2020-12/schema',
     'title': 'ThittamWorkPlanImport',
-    'description': 'Structured Project -> Epic -> Story work plan. Epics group initiatives; all actual execution work, story points, acceptance criteria, and dependencies live at the Story level. Permanent IDs and event timestamps are assigned automatically on import.',
+    'description': 'Structured Project -> Epic -> Story work plan. Epics group initiatives; all actual execution work, story points, acceptance criteria, and dependencies live at the Story level. New items default to Backlog; use To Do only for stories explicitly ready to be picked up. Permanent IDs and event timestamps are assigned automatically on import.',
     'type': 'object',
     'required': ['items'],
     'additionalProperties': false,
@@ -164,7 +164,8 @@ class LlmImportSchema {
             'status': {
               'type': 'string',
               'enum': IssueStatus.values.map((s) => s.label).toList(),
-              'default': IssueStatus.todo.label,
+              'default': IssueStatus.backlog.label,
+              'description': 'Workflow state. Defaults to Backlog; use To Do only for stories explicitly ready to be picked.',
             },
             'start_date': {
               'type': ['string', 'null'],
@@ -210,7 +211,7 @@ class LlmImportSchema {
       const JsonEncoder.withIndent('  ').convert(jsonSchema);
 
   static String buildLlmPrompt() {
-    return '''Break down my project/feature into a structured Project -> Epic -> Story work plan (where all actual work, story points, acceptance criteria, and dependencies live on STORY items) and return ONLY valid JSON (no markdown fences, no commentary) conforming strictly to the following JSON Schema:
+    return '''Break down my project/feature into a structured Project -> Epic -> Story work plan (where all actual work, story points, acceptance criteria, and dependencies live on STORY items, and new items start in Backlog unless explicitly ready for To Do) and return ONLY valid JSON (no markdown fences, no commentary) conforming strictly to the following JSON Schema:
 
 $prettyJsonSchema''';
   }

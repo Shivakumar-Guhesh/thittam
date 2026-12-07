@@ -56,6 +56,7 @@ class QuickCreateModal extends ConsumerStatefulWidget {
 
 class _QuickCreateModalState extends ConsumerState<QuickCreateModal> {
   late bool _isProjectTab;
+  bool _showOptionalProjectFields = false;
 
   // Work Item Form State
   final _itemFormKey = GlobalKey<FormState>();
@@ -63,7 +64,7 @@ class _QuickCreateModalState extends ConsumerState<QuickCreateModal> {
   late IssueType _selectedType;
   String? _selectedParentId;
   String? _selectedSprintId;
-  IssueStatus _selectedStatus = IssueStatus.todo;
+  IssueStatus _selectedStatus = IssueStatus.backlog;
   IssuePriority _selectedPriority = IssuePriority.medium;
   final _titleController = TextEditingController();
   final _descController = TextEditingController();
@@ -81,6 +82,13 @@ class _QuickCreateModalState extends ConsumerState<QuickCreateModal> {
   final _projNameController = TextEditingController();
   late final TextEditingController _projMilestoneController;
   final _projDescController = TextEditingController();
+  final _projProblemController = TextEditingController();
+  final _projScopeController = TextEditingController();
+  final _projTechStackController = TextEditingController();
+  final _projAudienceController = TextEditingController();
+  final _projArchController = TextEditingController();
+  final _projRepoController = TextEditingController();
+  final _projRefsController = TextEditingController();
 
   String _formatDate(DateTime date) {
     final y = date.year.toString().padLeft(4, '0');
@@ -132,6 +140,13 @@ class _QuickCreateModalState extends ConsumerState<QuickCreateModal> {
     _projNameController.dispose();
     _projMilestoneController.dispose();
     _projDescController.dispose();
+    _projProblemController.dispose();
+    _projScopeController.dispose();
+    _projTechStackController.dispose();
+    _projAudienceController.dispose();
+    _projArchController.dispose();
+    _projRepoController.dispose();
+    _projRefsController.dispose();
     super.dispose();
   }
 
@@ -148,21 +163,21 @@ class _QuickCreateModalState extends ConsumerState<QuickCreateModal> {
     }
   }
 
+  List<String> _parseCommaSeparated(String raw) {
+    return raw
+        .split(',')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+  }
+
   void _submitWorkItem() {
     if (_selectedProjectId.isEmpty) return;
     if (!(_itemFormKey.currentState?.validate() ?? false)) return;
 
     final isStory = _selectedType == IssueType.story;
-    final labels = _labelsController.text
-        .split(',')
-        .map((e) => e.trim())
-        .where((e) => e.isNotEmpty)
-        .toList();
-    final references = _referencesController.text
-        .split(',')
-        .map((e) => e.trim())
-        .where((e) => e.isNotEmpty)
-        .toList();
+    final labels = _parseCommaSeparated(_labelsController.text);
+    final references = _parseCommaSeparated(_referencesController.text);
     final criteria = isStory
         ? _acceptanceCriteriaController.text
               .split('\n')
@@ -211,6 +226,13 @@ class _QuickCreateModalState extends ConsumerState<QuickCreateModal> {
           name: _projNameController.text,
           milestone: _projMilestoneController.text,
           description: _projDescController.text,
+          problemStatement: _projProblemController.text,
+          scope: _projScopeController.text,
+          techStack: _parseCommaSeparated(_projTechStackController.text),
+          targetAudience: _projAudienceController.text,
+          architectureNotes: _projArchController.text,
+          repositoryUrl: _projRepoController.text,
+          references: _parseCommaSeparated(_projRefsController.text),
         );
 
     Navigator.of(context).pop();
@@ -796,11 +818,166 @@ class _QuickCreateModalState extends ConsumerState<QuickCreateModal> {
                 color: colors.textPrimary,
               ),
               decoration: const InputDecoration(
-                hintText:
-                    'Scope, goals, and key deliverables for this project...',
+                hintText: 'Short overview and key goals for this project...',
               ),
             ),
           ),
+          const SizedBox(height: 14),
+          InkWell(
+            onTap: () => setState(
+              () => _showOptionalProjectFields = !_showOptionalProjectFields,
+            ),
+            borderRadius: BorderRadius.circular(AppSizes.radiusMedium),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: colors.elevated,
+                borderRadius: BorderRadius.circular(AppSizes.radiusMedium),
+                border: Border.all(color: colors.uniformBorder),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    _showOptionalProjectFields
+                        ? Icons.keyboard_arrow_down_rounded
+                        : Icons.chevron_right_rounded,
+                    size: 16,
+                    color: colors.textSecondary,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Optional Project Brief (Problem Statement, Scope, Tech Stack...)',
+                      style: TextStyle(
+                        fontSize: AppSizes.fontXXSmall,
+                        fontWeight: FontWeight.w600,
+                        color: colors.textSecondary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (_showOptionalProjectFields) ...[
+            const SizedBox(height: 14),
+            _LabeledField(
+              label: 'PROBLEM STATEMENT (OPTIONAL)',
+              child: TextFormField(
+                controller: _projProblemController,
+                maxLines: 2,
+                style: TextStyle(
+                  fontSize: AppSizes.fontXSmall,
+                  color: colors.textPrimary,
+                ),
+                decoration: const InputDecoration(
+                  hintText: 'What problem are we solving and why?',
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            _LabeledField(
+              label: 'SCOPE & DELIVERABLES (OPTIONAL)',
+              child: TextFormField(
+                controller: _projScopeController,
+                maxLines: 2,
+                style: TextStyle(
+                  fontSize: AppSizes.fontXSmall,
+                  color: colors.textPrimary,
+                ),
+                decoration: const InputDecoration(
+                  hintText: 'In-scope boundaries, key milestones, non-goals...',
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: _LabeledField(
+                    label: 'TECH STACK (COMMA-SEPARATED)',
+                    child: TextFormField(
+                      controller: _projTechStackController,
+                      style: TextStyle(
+                        fontSize: AppSizes.fontXSmall,
+                        color: colors.textPrimary,
+                      ),
+                      decoration: const InputDecoration(
+                        hintText: 'e.g., Rust, Flutter, SQLite',
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _LabeledField(
+                    label: 'TARGET AUDIENCE (OPTIONAL)',
+                    child: TextFormField(
+                      controller: _projAudienceController,
+                      style: TextStyle(
+                        fontSize: AppSizes.fontXSmall,
+                        color: colors.textPrimary,
+                      ),
+                      decoration: const InputDecoration(
+                        hintText: 'e.g., Data engineers',
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            _LabeledField(
+              label: 'ARCHITECTURE NOTES (OPTIONAL)',
+              child: TextFormField(
+                controller: _projArchController,
+                maxLines: 2,
+                style: TextStyle(
+                  fontSize: AppSizes.fontXSmall,
+                  color: colors.textPrimary,
+                ),
+                decoration: const InputDecoration(
+                  hintText: 'System design, storage model, key constraints...',
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: _LabeledField(
+                    label: 'REPOSITORY / DOCS URL (OPTIONAL)',
+                    child: TextFormField(
+                      controller: _projRepoController,
+                      style: TextStyle(
+                        fontSize: AppSizes.fontXSmall,
+                        color: colors.textPrimary,
+                      ),
+                      decoration: const InputDecoration(
+                        hintText: 'https://github.com/...',
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _LabeledField(
+                    label: 'REFERENCES (COMMA-SEPARATED)',
+                    child: TextFormField(
+                      controller: _projRefsController,
+                      style: TextStyle(
+                        fontSize: AppSizes.fontXSmall,
+                        color: colors.textPrimary,
+                      ),
+                      decoration: const InputDecoration(
+                        hintText: 'docs/rfc.md, spec link',
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 18),
           Container(
             padding: const EdgeInsets.only(top: 12),

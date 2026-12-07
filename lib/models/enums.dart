@@ -35,7 +35,7 @@ enum IssueStatus {
         return value;
       }
     }
-    return IssueStatus.todo;
+    return IssueStatus.backlog;
   }
 }
 

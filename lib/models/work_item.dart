@@ -78,7 +78,7 @@ class WorkItem {
     required this.title,
     this.description = '',
     this.technicalNotes = '',
-    this.status = IssueStatus.todo,
+    this.status = IssueStatus.backlog,
     this.priority = IssuePriority.medium,
     this.points = 0,
     this.startDate,
